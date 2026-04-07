@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Food Delivery — Đơn hàng của tôi</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .order-card { margin-bottom:14px; }
+    .order-head { display:flex; justify-content:space-between; align-items:center;
+                  padding:14px 20px; border-bottom:1px solid var(--border); }
+    .order-id   { font-weight:700; font-size:15px; }
+    .order-date { font-size:13px; color:var(--text-m); }
+    .order-body { padding:14px 20px; }
+    .order-items-list { font-size:14px; color:var(--text-m); margin-bottom:8px; }
+    .order-foot { display:flex; justify-content:space-between; align-items:center;
+                  padding:12px 20px; background:var(--bg); border-top:1px solid var(--border); }
+    .order-total { font-weight:700; color:var(--primary); }
+    .empty-state { text-align:center; padding:60px 20px; color:var(--text-m); }
+    .empty-state .icon { font-size:56px; display:block; margin-bottom:12px; }
+
+    /* Tracking panel */
+    .track-layout { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+    .status-timeline { }
+    .timeline-step { display:flex; gap:12px; padding-bottom:20px; position:relative; }
+    .timeline-step:not(:last-child)::before {
+      content:''; position:absolute; left:13px; top:28px;
+      width:2px; bottom:0; background:var(--border); }
+    .step-dot  { width:28px; height:28px; border-radius:50%; border:2px solid var(--border);
+                 background:#fff; display:flex; align-items:center; justify-content:center;
+                 font-size:14px; flex-shrink:0; z-index:1; }
+    .step-dot.done  { background:var(--success); border-color:var(--success); color:#fff; }
+    .step-dot.current { background:var(--primary); border-color:var(--primary); color:#fff;
+                        box-shadow:0 0 0 4px rgba(232,93,4,.15); }
+    .step-info { padding-top:4px; }
+    .step-label { font-weight:600; font-size:14px; }
+    .step-time  { font-size:12px; color:var(--text-m); }
+    #tracking-map { height:320px; border-radius:var(--radius); border:1px solid var(--border); }
+  </style>
+</head>
+<body>
+<nav class="navbar">
+  <div class="navbar-inner">
+    <a class="navbar-brand" href="/customer/home.html">🛵 Food<span>Delivery</span></a>
+    <div class="navbar-nav">
+      <a href="/customer/home.html">Trang chủ</a>
+      <a href="/customer/orders.html" style="color:var(--primary);font-weight:600">Đơn hàng</a>
+    </div>
+    <div class="nav-user">
+      <span id="nav-name">...</span>
+      <span id="notif-slot"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+</nav>
+
+<div class="container page-content">
+  <div id="orders-view">
+    <h2 style="font-size:20px;font-weight:700;margin-bottom:20px">📦 Đơn hàng của tôi</h2>
+    <div id="orders-list"><div class="loading"><div class="spinner"></div></div></div>
+  </div>
+
+  <!-- Tracking view (hiện khi có order_id param) -->
+  <div id="tracking-view" style="display:none">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">
+      <button class="btn btn-secondary btn-sm" onclick="showOrdersList()">← Quay lại</button>
+      <h2 style="font-size:20px;font-weight:700">🛵 Theo dõi đơn hàng</h2>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-body">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-weight:700;font-size:16px" id="track-order-id">Đơn hàng #...</div>
+            <div style="color:var(--text-m);font-size:13px" id="track-addr"></div>
+          </div>
+          <div id="track-status-badge"></div>
+        </div>
+      </div>
+    </div>
+    <div class="track-layout">
+      <div class="card">
+        <div class="card-header">📍 Vị trí giao hàng</div>
+        <div class="card-body" style="padding:12px">
+          <div id="tracking-map"></div>
+          <div id="track-eta" style="text-align:center;padding:10px;font-size:14px;color:var(--text-m)"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">📋 Trạng thái đơn hàng</div>
+        <div class="card-body">
+          <div id="status-timeline"></div>
+          <div id="review-section" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
+            <div style="font-weight:600;margin-bottom:10px">⭐ Đánh giá nhà hàng</div>
+            <div style="display:flex;gap:6px;margin-bottom:10px" id="star-row">
+              <span class="star" data-v="1" onclick="setRating(1)">☆</span>
+              <span class="star" data-v="2" onclick="setRating(2)">☆</span>
+              <span class="star" data-v="3" onclick="setRating(3)">☆</span>
+              <span class="star" data-v="4" onclick="setRating(4)">☆</span>
+              <span class="star" data-v="5" onclick="setRating(5)">☆</span>
+            </div>
+            <textarea id="review-comment" class="form-control" rows="2" placeholder="Nhận xét..."></textarea>
+            <button class="btn btn-primary btn-block" style="margin-top:8px" onclick="submitReview()">Gửi đánh giá</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+.star { font-size:28px; cursor:pointer; color:#d1d5db; transition:color .1s; }
+.star.active { color:#f59e0b; }
+</style>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/notif-bell.js"></script>
+<script src="/assets/js/firebase-rt.js"></script>
+<script>
+const user = requireAuth('customer');
+if (user) {
+  document.getElementById('nav-name').textContent = user.name;
+  NotifBell.mount('#notif-slot');
+}
+
+const params  = new URLSearchParams(location.search);
+const orderId = params.get('order_id');
+
+let currentRating = 0;
+let currentReviewId = null;
+let trackInterval = null;
+let trackingMap   = null;
+let shipperMarker = null;
+let destinationMarker = null;
+let trackingRouteLoadedFor = null;
+let lastDirectionFetchAt = 0;
+
+const STATUS_STEPS = [
+  { key:'PENDING',    label:'Chờ xác nhận', icon:'⏳' },
+  { key:'CONFIRMED',  label:'Đã xác nhận',  icon:'✅' },
+  { key:'PREPARING',  label:'Đang chuẩn bị',icon:'👨‍🍳' },
+  { key:'READY',      label:'Sẵn sàng giao', icon:'📦' },
+  { key:'DELIVERING', label:'Đang giao',     icon:'🛵' },
+  { key:'DELIVERED',  label:'Đã giao',       icon:'🎉' },
+];
+
+async function init() {
+  await loadOrders();
+  if (orderId) await openTracking(parseInt(orderId));
+}
+
+async function loadOrders() {
+  try {
+    const orders = await Api.getOrders();
+    renderOrders(orders);
+  } catch(e) {
+    document.getElementById('orders-list').innerHTML =
+      `<div class="empty-state"><span class="icon">⚠️</span>${e.message}</div>`;
+  }
+}
+
+function renderOrders(orders) {
+  const el = document.getElementById('orders-list');
+  if (!orders.length) {
+    el.innerHTML = `<div class="empty-state">
+      <span class="icon">🛒</span>
+      <strong>Chưa có đơn hàng nào</strong>
+      <p style="margin-top:8px"><a href="/customer/home.html" class="btn btn-primary" style="margin-top:8px">Đặt hàng ngay</a></p>
+    </div>`;
+    return;
+  }
+  el.innerHTML = orders.map(o => `
+    <div class="card order-card">
+      <div class="order-head">
+        <div>
+          <div class="order-id">Đơn #${o.id}</div>
+          <div class="order-date">${fmt.date(o.created_at)}</div>
+        </div>
+        <span class="badge badge-${o.status.toLowerCase()}">${fmt.status(o.status)}</span>
+      </div>
+      <div class="order-body">
+        <div class="order-items-list">${(o.items||[]).map(i=>`${i.name} ×${i.quantity}`).join(' · ')}</div>
+        <div style="font-size:13px;color:var(--text-m)">👤 ${o.recipient_name || '—'} · 📞 ${o.recipient_phone || '—'}</div>
+        <div style="font-size:13px;color:${o.payment_method==='cod'?'#92400e':'#065f46'}">💳 ${fmt.paymentSummary(o.payment_method, o.payment_status)}</div>
+        <div style="font-size:13px;color:var(--text-m)">📍 ${o.delivery_address}</div>
+      </div>
+      <div class="order-foot">
+        <span class="order-total">${fmt.money(o.total_amount)}</span>
+        <div style="display:flex;gap:8px">
+          ${o.status==='PENDING'?`<button class="btn btn-secondary btn-sm" onclick="payOrder(${o.id})">💳 Thanh toán</button>`:''}
+          <button class="btn btn-primary btn-sm" onclick="openTracking(${o.id})">Theo dõi →</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function openTracking(id) {
+  document.getElementById('orders-view').style.display = 'none';
+  document.getElementById('tracking-view').style.display = 'block';
+  history.pushState({}, '', `?order_id=${id}`);
+
+  try {
+    const order = await Api.getOrder(id);
+    document.getElementById('track-order-id').textContent = `Đơn hàng #${order.id}`;
+    document.getElementById('track-addr').textContent = `👤 ${order.recipient_name || '—'} · 📞 ${order.recipient_phone || '—'} · 💳 ${fmt.paymentSummary(order.payment_method, order.payment_status)} · 📍 ${order.delivery_address}`;
+    document.getElementById('track-status-badge').innerHTML =
+      `<span class="badge badge-${order.status.toLowerCase()}">${fmt.status(order.status)}</span>`;
+    renderTimeline(order.status);
+    if (order.status === 'DELIVERED') await loadReviewSection(order);
+    await initTrackingMap(order);
+    startTracking(id);
+  } catch(e) {
+    toast('Không thể tải đơn hàng: ' + e.message, 'error');
+  }
+}
+
+function showOrdersList() {
+  clearInterval(trackInterval);
+  document.getElementById('tracking-view').style.display = 'none';
+  document.getElementById('orders-view').style.display = 'block';
+  history.pushState({}, '', location.pathname);
+}
+
+function renderTimeline(currentStatus) {
+  const curIdx = STATUS_STEPS.findIndex(s => s.key === currentStatus);
+  document.getElementById('status-timeline').innerHTML = STATUS_STEPS.map((s, i) => {
+    const done    = i < curIdx;
+    const current = i === curIdx;
+    return `<div class="timeline-step">
+      <div class="step-dot ${done?'done':current?'current':''}">${done?'✓':s.icon}</div>
+      <div class="step-info">
+        <div class="step-label" style="color:${current?'var(--primary)':done?'var(--success)':'var(--text-m)'}">${s.label}</div>
+        ${current?'<div class="step-time">Đang xử lý...</div>':''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function initTrackingMap(order) {
+  try {
+    const cfg = await Api.getMapsConfig();
+    const goongApiKey = cfg.goong_api_key || '';
+    const goongMapKey = cfg.goong_maptiles_key || cfg.goong_js_key || goongApiKey;
+    if (!goongMapKey) throw new Error('GOONG_MAPTILES_KEY is missing');
+    await loadGoongAssets();
+    goongjs.accessToken = goongMapKey;
+
+    trackingMap = new goongjs.Map({
+      container: 'tracking-map',
+      style: `https://tiles.goong.io/assets/goong_map_web.json?api_key=${encodeURIComponent(goongMapKey)}`,
+      center: [order.delivery_lng || 105.8412, order.delivery_lat || 21.0245],
+      zoom: 14,
+    });
+
+    trackingMap.on('load', () => {
+      if (order.delivery_lat && order.delivery_lng) {
+        destinationMarker = new goongjs.Marker({ color: '#f97316' })
+          .setLngLat([order.delivery_lng, order.delivery_lat])
+          .setPopup(new goongjs.Popup({ offset: 25 }).setText('📍 Địa chỉ giao hàng'))
+          .addTo(trackingMap);
+      }
+    });
+  } catch {
+    document.getElementById('tracking-map').innerHTML =
+      '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#6b7280">🗺️ Bản đồ không khả dụng</div>';
+  }
+}
+
+async function updateDirectionRoute(orderId) {
+  if (!trackingMap) return;
+  if (Date.now() - lastDirectionFetchAt < 8000) return;
+  lastDirectionFetchAt = Date.now();
+  try {
+    const route = await Api.getDeliveryDirections(orderId);
+    if (!route.points || route.points.length < 2) return;
+    drawGoongRoute(trackingMap, 'customer-route', route.points, '#2563eb');
+    trackingRouteLoadedFor = orderId;
+    document.getElementById('track-eta').textContent = `🛣️ ${route.distance_text || (route.distance_km + ' km')} · ${route.duration_text || (route.duration_minutes + ' phút')}`;
+  } catch (e) {
+    console.warn('direction route error', e);
+  }
+}
+
+async function startTracking(orderId) {
+  clearInterval(trackInterval);
+  FirebaseRT.offAll();
+  let sseSource = null;
+  let trackedShipperId = null;
+
+  async function ensureShipperRealtime(shipperId) {
+    if (!shipperId || trackedShipperId === shipperId) return;
+    trackedShipperId = shipperId;
+    await FirebaseRT.onShipperLocation(shipperId, loc => {
+      if (loc.order_id === orderId || loc.order_id == orderId) {
+        _updateUI(null, loc);
+      }
+    });
+    updateDirectionRoute(orderId);
+  }
+
+  function _updateUI(status, loc, shipperId = null) {
+    if (status) {
+      document.getElementById('track-status-badge').innerHTML =
+        `<span class="badge badge-${status.toLowerCase()}">${fmt.status(status)}</span>`;
+      renderTimeline(status);
+    }
+    if (shipperId) ensureShipperRealtime(shipperId);
+    if (loc && trackingMap && window.goongjs) {
+      const { lat, lng } = loc;
+      if (shipperMarker) shipperMarker.setLngLat([lng, lat]);
+      else {
+        shipperMarker = new goongjs.Marker({ color: '#16a34a' })
+          .setLngLat([lng, lat])
+          .setPopup(new goongjs.Popup({ offset: 25 }).setText('🛵 Shipper đang di chuyển'))
+          .addTo(trackingMap);
+      }
+      trackingMap.easeTo({ center: [lng, lat], duration: 800 });
+      document.getElementById('track-eta').textContent = `🛵 ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      if (trackingRouteLoadedFor !== orderId) updateDirectionRoute(orderId);
+    }
+    if (status === 'DELIVERED') {
+      document.getElementById('track-eta').textContent = '🎉 Đã giao thành công!';
+      if (sseSource) { sseSource.close(); sseSource = null; }
+      clearInterval(trackInterval);
+      FirebaseRT.offAll();
+      Api.getOrder(orderId).then(o => loadReviewSection(o)).catch(()=>{});
+    }
+  }
+
+  // ── Thử Firebase trước (push thật, < 100ms) ───────────────────────
+  const fbReady = await FirebaseRT.init();
+  if (fbReady) {
+    document.getElementById('track-eta').textContent = '';
+
+    // 1. Listen order status
+    await FirebaseRT.onOrderStatus(orderId, data => {
+      _updateUI(data.status, null, data.shipper_id);
+    });
+
+    try {
+      const order = await Api.getOrder(orderId);
+      if (order.shipper_id) await ensureShipperRealtime(order.shipper_id);
+    } catch(e) { /* shipper chưa được gán */ }
+
+    document.getElementById('track-eta').textContent = '';
+    return;   // Firebase đảm nhận, không cần SSE/polling
+  }
+
+  // ── Fallback: SSE ─────────────────────────────────────────────────
+  const token = Api.getToken();
+  if (!token) return;
+  document.getElementById('track-eta').textContent = '';
+
+  try {
+    sseSource = new EventSource(`/api/sse/track/${orderId}?token=${token}`);
+    sseSource.addEventListener('update', e => {
+      const d = JSON.parse(e.data);
+      _updateUI(d.status, d.shipper_location);
+    });
+    sseSource.addEventListener('done', e => {
+      const d = JSON.parse(e.data);
+      _updateUI(d.status, null);
+      sseSource.close();
+    });
+    sseSource.onerror = () => {
+      sseSource.close();
+      // Fallback cuối: polling 8s
+      trackInterval = setInterval(async () => {
+        try {
+          const order = await Api.getOrder(orderId);
+          _updateUI(order.status, null);
+        } catch { /* silent */ }
+      }, 8000);
+    };
+  } catch(e) {
+    trackInterval = setInterval(async () => {
+      try {
+        const order = await Api.getOrder(orderId);
+        _updateUI(order.status, null);
+      } catch { /* silent */ }
+    }, 8000);
+  }
+}
+
+async function loadReviewSection(order) {
+  const el = document.getElementById('review-section');
+  el.style.display = 'block';
+  el.dataset.orderId = order.id;
+  el.dataset.restaurantId = order.restaurant_id;
+  currentReviewId = null;
+  currentRating = 0;
+  document.getElementById('review-comment').value = '';
+  setRating(0);
+  try {
+    const review = await Api.getMyReviewByOrder(order.id);
+    currentReviewId = review.id;
+    currentRating = review.rating || 0;
+    setRating(currentRating);
+    document.getElementById('review-comment').value = review.comment || '';
+    el.querySelector('.btn.btn-primary').textContent = 'Cập nhật đánh giá';
+    let meta = document.getElementById('review-meta');
+    if (!meta) {
+      meta = document.createElement('div');
+      meta.id = 'review-meta';
+      meta.style.cssText = 'font-size:12px;color:var(--text-m);margin-bottom:8px';
+      el.insertBefore(meta, document.getElementById('star-row'));
+    }
+    meta.textContent = `Bạn đã đánh giá vào ${fmt.date(review.updated_at || review.created_at)}`;
+  } catch (e) {
+    const meta = document.getElementById('review-meta');
+    if (meta) meta.remove();
+    el.querySelector('.btn.btn-primary').textContent = 'Gửi đánh giá';
+  }
+}
+
+function setRating(v) {
+  currentRating = v;
+  document.querySelectorAll('.star').forEach(s => {
+    s.classList.toggle('active', parseInt(s.dataset.v) <= v);
+    s.textContent = parseInt(s.dataset.v) <= v ? '★' : '☆';
+  });
+}
+
+async function submitReview() {
+  if (!currentRating) { toast('Vui lòng chọn số sao', 'error'); return; }
+  const comment     = document.getElementById('review-comment').value;
+  const orderId     = document.getElementById('review-section').dataset.orderId;
+  const restaurantId= document.getElementById('review-section').dataset.restaurantId;
+  try {
+    const payload = { restaurant_id: parseInt(restaurantId), rating: currentRating, comment };
+    if (currentReviewId) {
+      await Api.updateReview(parseInt(orderId), payload);
+      toast('Đã cập nhật đánh giá!', 'success');
+    } else {
+      await Api.createReview({ order_id: parseInt(orderId), ...payload });
+      toast('Cảm ơn bạn đã đánh giá!', 'success');
+    }
+    const order = await Api.getOrder(parseInt(orderId));
+    await loadReviewSection(order);
+  } catch(e) { toast('Lỗi gửi đánh giá: ' + e.message, 'error'); }
+}
+
+async function payOrder(orderId) {
+  window.location.href = `/customer/order.html?resume_payment=${orderId}`;
+}
+
+function loadGoongAssets() {
+  return Promise.all([
+    loadStyleOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.css', 'goong-css'),
+    loadScriptOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.js', 'goong-js'),
+  ]);
+}
+
+function loadScriptOnce(src, key) {
+  return new Promise((resolve, reject) => {
+    if (window.goongjs && key === 'goong-js') return resolve();
+    const existing = document.querySelector(`script[data-lib="${key}"]`);
+    if (existing) { existing.addEventListener('load', resolve, { once: true }); existing.addEventListener('error', reject, { once: true }); return; }
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.dataset.lib = key;
+    s.onload = () => resolve();
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+function loadStyleOnce(href, key) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`link[data-lib="${key}"]`)) return resolve();
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    l.dataset.lib = key;
+    l.onload = () => resolve();
+    l.onerror = reject;
+    document.head.appendChild(l);
+  });
+}
+
+function drawGoongRoute(map, sourceId, points, color) {
+  if (!map || !Array.isArray(points) || points.length < 2) return;
+  if (!map.isStyleLoaded()) { map.once('load', () => drawGoongRoute(map, sourceId, points, color)); return; }
+  const data = {
+    type: 'Feature',
+    geometry: {
+      type: 'LineString',
+      coordinates: points.map(p => [Number(p.lng), Number(p.lat)]),
+    },
+  };
+  if (map.getLayer(sourceId)) map.removeLayer(sourceId);
+  if (map.getSource(sourceId)) map.removeSource(sourceId);
+  map.addSource(sourceId, { type: 'geojson', data });
+  map.addLayer({
+    id: sourceId,
+    type: 'line',
+    source: sourceId,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': color || '#2563eb', 'line-width': 5, 'line-opacity': 0.9 },
+  });
+}
+
+function logout() { clearInterval(trackInterval); Api.clearAuth(); window.location.href = '/index.html'; }
+
+init();
+</script>
+</body>
+</html>

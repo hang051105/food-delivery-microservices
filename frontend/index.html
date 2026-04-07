@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Food Delivery — Đăng nhập</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    body { display: flex; align-items: center; justify-content: center;
+           min-height: 100vh; background: linear-gradient(135deg, #fff7ed 0%, #fed7aa 100%); }
+    .auth-box { background: #fff; border-radius: 16px; box-shadow: 0 20px 40px rgba(0,0,0,.12);
+                padding: 40px; width: 100%; max-width: 420px; }
+    .auth-logo { text-align: center; margin-bottom: 28px; }
+    .auth-logo h1 { font-size: 28px; font-weight: 800; color: var(--primary); }
+    .auth-logo p  { color: var(--text-m); font-size: 14px; margin-top: 4px; }
+    .tab-bar { display: flex; border-bottom: 2px solid var(--border); margin-bottom: 24px; }
+    .tab-btn { flex: 1; padding: 10px; font-size: 14px; font-weight: 600; cursor: pointer;
+               border: none; background: none; color: var(--text-m); border-bottom: 3px solid transparent;
+               transition: all .2s; margin-bottom: -2px; }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .role-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+    .role-btn { padding: 10px 6px; border: 2px solid var(--border); border-radius: 8px;
+                background: #fff; cursor: pointer; text-align: center; font-size: 13px;
+                transition: all .15s; }
+    .role-btn:hover, .role-btn.active { border-color: var(--primary); background: #fff7ed; color: var(--primary); }
+    .role-icon { font-size: 22px; display: block; margin-bottom: 4px; }
+    .divider { text-align: center; color: var(--text-m); font-size: 13px; margin: 12px 0;
+               position: relative; }
+    .divider::before, .divider::after { content: ''; position: absolute; top: 50%; width: 42%;
+                                        height: 1px; background: var(--border); }
+    .divider::before { left: 0; } .divider::after { right: 0; }
+    .err-msg { color: var(--danger); font-size: 13px; text-align: center; margin-top: 10px; display: none; }
+  </style>
+</head>
+<body>
+<div class="auth-box">
+  <div class="auth-logo">
+    <h1>🛵 FoodDelivery</h1>
+    <p>Giao nhanh – Ăn ngon – Đặt tiện</p>
+  </div>
+
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('login')">Đăng nhập</button>
+    <button class="tab-btn" onclick="switchTab('register')">Đăng ký</button>
+  </div>
+
+  <!-- Login Panel -->
+  <div id="panel-login" class="tab-panel active">
+    <div class="form-group">
+      <label class="form-label">Email</label>
+      <input id="login-email" type="email" class="form-control" placeholder="email@example.com">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Mật khẩu</label>
+      <input id="login-pass" type="password" class="form-control" placeholder="••••••••">
+    </div>
+    <div id="login-err" class="err-msg"></div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="doLogin()" style="margin-top:8px">
+      Đăng nhập
+    </button>
+
+  </div>
+
+  <!-- Register Panel -->
+  <div id="panel-register" class="tab-panel">
+    <div class="form-group">
+      <label class="form-label">Chọn vai trò</label>
+      <div class="role-select">
+        <div class="role-btn active" data-role="customer" onclick="selectRole(this, 'customer')">
+          <span class="role-icon">👤</span>Khách hàng
+        </div>
+        <div class="role-btn" data-role="shipper" onclick="selectRole(this, 'shipper')">
+          <span class="role-icon">🛵</span>Shipper
+        </div>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Họ tên</label>
+        <input id="reg-name" type="text" class="form-control" placeholder="Nguyễn Văn A">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Số điện thoại</label>
+        <input id="reg-phone" type="tel" class="form-control" placeholder="0912345678">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Email</label>
+      <input id="reg-email" type="email" class="form-control" placeholder="email@example.com">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Mật khẩu</label>
+      <input id="reg-pass" type="password" class="form-control" placeholder="Tối thiểu 6 ký tự">
+    </div>
+    <div id="reg-err" class="err-msg"></div>
+    <button class="btn btn-primary btn-block btn-lg" onclick="doRegister()" style="margin-top:8px">
+      Tạo tài khoản
+    </button>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script>
+  let selectedRole = 'customer';
+
+  // Nếu đã login thì redirect
+  if (Api.getToken() && Api.getUser()) redirectByRole(Api.getUser().role);
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach((b,i) =>
+      b.classList.toggle('active', i === (tab === 'login' ? 0 : 1)));
+    document.getElementById('panel-login').classList.toggle('active', tab === 'login');
+    document.getElementById('panel-register').classList.toggle('active', tab === 'register');
+  }
+
+  function selectRole(el, role) {
+    document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    selectedRole = role;
+  }
+
+  async function doLogin() {
+    const email = document.getElementById('login-email').value.trim();
+    const pass  = document.getElementById('login-pass').value;
+    const err   = document.getElementById('login-err');
+    err.style.display = 'none';
+    if (!email || !pass) { err.textContent = 'Vui lòng nhập đầy đủ thông tin'; err.style.display = 'block'; return; }
+    try {
+      const res = await Api.login(email, pass);
+      Api.setAuth(res.access_token, res.user);
+      toast('Đăng nhập thành công!', 'success');
+      setTimeout(() => redirectByRole(res.user.role), 500);
+    } catch(e) {
+      err.textContent = e.message; err.style.display = 'block';
+    }
+  }
+
+  async function doRegister() {
+    const name  = document.getElementById('reg-name').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+    const email = document.getElementById('reg-email').value.trim();
+    const pass  = document.getElementById('reg-pass').value;
+    const err   = document.getElementById('reg-err');
+    err.style.display = 'none';
+    if (!name || !email || !pass) { err.textContent = 'Vui lòng nhập đầy đủ'; err.style.display = 'block'; return; }
+    if (pass.length < 6) { err.textContent = 'Mật khẩu tối thiểu 6 ký tự'; err.style.display = 'block'; return; }
+    try {
+      const res = await Api.register({ name, phone, email, password: pass, role: selectedRole });
+      Api.setAuth(res.access_token, res.user);
+      toast('Đăng ký thành công!', 'success');
+      setTimeout(() => redirectByRole(res.user.role), 500);
+    } catch(e) {
+      err.textContent = e.message; err.style.display = 'block';
+    }
+  }
+
+  // Enter key support
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      if (document.getElementById('panel-login').classList.contains('active')) doLogin();
+      else doRegister();
+    }
+  });
+</script>
+</body>
+</html>

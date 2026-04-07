@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Shipper App v2</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    body { background:#0f172a; color:#e2e8f0; }
+    .s-navbar { background:#18181b; border-bottom:1px solid #27272a; padding:0 16px;
+                display:flex; align-items:center; justify-content:space-between; height:56px; position:sticky; top:0; z-index:100; }
+    .s-brand { font-size:18px; font-weight:700; color:#f97316; }
+    .s-brand span { color:#e2e8f0; }
+    .s-wrap { display:grid; grid-template-columns:400px 1fr; height:calc(100vh - 56px); }
+    .s-panel { overflow-y:auto; padding:16px; background:#0f172a; }
+    .s-map   { position:relative; }
+    #map     { width:100%;height:100%; }
+
+    /* Stats bar */
+    .stats-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
+    .stat-box  { background:#18181b; border:1px solid #27272a; border-radius:10px;
+                 padding:12px; text-align:center; }
+    .stat-box .val  { font-size:22px; font-weight:800; color:#f97316; }
+    .stat-box .lbl  { font-size:11px; color:#71717a; margin-top:2px; }
+
+    /* GPS status */
+    .gps-bar { display:flex; align-items:center; gap:10px; background:#18181b;
+               border:1px solid #27272a; border-radius:8px; padding:10px 14px;
+               margin-bottom:12px; font-size:13px; }
+    .gps-dot { width:10px; height:10px; border-radius:50%; background:#22c55e;
+               box-shadow:0 0 0 3px rgba(34,197,94,.2); }
+    .gps-dot.off { background:#ef4444; box-shadow:none; }
+    @keyframes glow { 0%,100%{box-shadow:0 0 0 3px rgba(34,197,94,.2)} 50%{box-shadow:0 0 0 6px rgba(34,197,94,.1)} }
+    .gps-dot.on { animation:glow 2s infinite; }
+
+    /* Order cards */
+    .order-card { background:#18181b; border:1px solid #27272a; border-radius:10px;
+                  margin-bottom:10px; overflow:hidden; transition:border-color .2s; }
+    .order-card.active { border-color:#f97316; }
+    .order-card.new    { border-color:#22c55e; animation:flash .5s ease 3; }
+    @keyframes flash { 0%,100%{border-color:#22c55e} 50%{border-color:#16a34a} }
+    .oc-head { display:flex; justify-content:space-between; align-items:center;
+               padding:12px 14px; border-bottom:1px solid #27272a; }
+    .oc-id   { font-weight:700; font-size:14px; }
+    .oc-amount { font-weight:800; color:#f97316; font-size:15px; }
+    .oc-body { padding:10px 14px; font-size:13px; line-height:1.7; color:#94a3b8; }
+    .oc-row  { display:flex; gap:8px; align-items:flex-start; }
+    .oc-foot { padding:8px 14px; display:flex; gap:6px; background:#1e1e23;
+               border-top:1px solid #27272a; }
+
+    /* Buttons */
+    .btn-orange { background:#f97316; color:#fff; border:none; padding:8px 14px;
+                  border-radius:7px; font-weight:600; cursor:pointer; font-size:13px; transition:all .15s; }
+    .btn-orange:hover { background:#ea6808; }
+    .btn-green  { background:#16a34a; color:#fff; border:none; padding:8px 14px;
+                  border-radius:7px; font-weight:600; cursor:pointer; font-size:13px; }
+    .btn-ghost  { background:transparent; color:#94a3b8; border:1px solid #27272a;
+                  padding:8px 12px; border-radius:7px; cursor:pointer; font-size:13px; }
+    .btn-ghost:hover { border-color:#64748b; color:#e2e8f0; }
+
+    /* Badge */
+    .s-badge { padding:3px 9px; border-radius:12px; font-size:11px; font-weight:700; }
+    .s-badge.ready     { background:#1d4ed8; color:#bfdbfe; }
+    .s-badge.delivering{ background:#92400e; color:#fde68a; }
+    .s-badge.confirmed { background:#064e3b; color:#6ee7b7; }
+
+    /* SSE indicator */
+    .sse-badge { display:flex; align-items:center; gap:5px; font-size:12px; color:#71717a; }
+    .sse-dot   { width:7px; height:7px; border-radius:50%; background:#22c55e; }
+
+    /* Map overlay */
+    .map-overlay { position:absolute; top:12px; left:12px; z-index:10;
+                   background:rgba(15,23,42,.85); backdrop-filter:blur(4px);
+                   border-radius:8px; padding:10px 14px; font-size:13px; color:#e2e8f0;
+                   border:1px solid #27272a; }
+
+    .empty-state { text-align:center; padding:48px 16px; color:#475569; }
+    .empty-icon  { font-size:48px; display:block; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+
+<nav class="s-navbar">
+  <div class="s-brand">🛵 Shipper<span>App</span></div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <div class="sse-badge" id="sse-badge">
+      <div class="sse-dot" id="sse-dot" style="background:#71717a"></div>
+      <span id="sse-label">Đang kết nối...</span>
+    </div>
+    <span id="nav-name" style="font-size:13px;color:#94a3b8"></span>
+    <span id="notif-slot"></span>
+    <button class="btn-ghost" onclick="logout()">Đăng xuất</button>
+  </div>
+</nav>
+
+<div class="s-wrap">
+  <!-- Left panel -->
+  <div class="s-panel">
+    <!-- Stats -->
+    <div class="stats-bar">
+      <div class="stat-box"><div class="val" id="s-today">0</div><div class="lbl">Đơn hôm nay</div></div>
+      <div class="stat-box"><div class="val" id="s-active">0</div><div class="lbl">Đang giao</div></div>
+      <div class="stat-box"><div class="val" id="s-done">0</div><div class="lbl">Đã hoàn thành</div></div>
+    </div>
+
+    <!-- GPS control -->
+    <div class="gps-bar">
+      <div class="gps-dot off" id="gps-dot"></div>
+      <div style="flex:1">
+        <div style="font-weight:600;font-size:13px;color:#e2e8f0" id="gps-title">GPS chưa bật</div>
+        <div style="font-size:11px;color:#71717a" id="gps-coords">—</div>
+      </div>
+      <button class="btn-orange" id="gps-btn" onclick="toggleGPS()">📍 Bật GPS</button>
+    </div>
+
+    <!-- Orders -->
+    <div style="font-size:12px;font-weight:700;color:#71717a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">
+      Đơn hàng của bạn
+    </div>
+    <div id="orders-list">
+      <div class="empty-state"><span class="empty-icon">📭</span>Chưa có đơn hàng</div>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div class="s-map">
+    <div id="map"></div>
+    <div class="map-overlay" id="map-overlay">
+      <div style="font-size:11px;color:#71717a;margin-bottom:4px">VỊ TRÍ CỦA BẠN</div>
+      <div id="map-coords" style="font-weight:600">Bật GPS để xem</div>
+      <div id="map-speed" style="color:#f97316;font-size:12px;margin-top:3px"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/notif-bell.js"></script>
+<script src="/assets/js/firebase-rt.js"></script>
+<script>
+const user = requireAuth('shipper');
+if (user) {
+  document.getElementById('nav-name').textContent = user.name;
+  NotifBell.mount('#notif-slot');
+}
+
+let gpsWatcher  = null;
+let shipperMap  = null;
+let myMarker    = null;
+let destMarker  = null;
+let routeLine   = null;
+let sseSource   = null;
+let activeOrderId = null;
+let goongMapKey = null;
+let activeRouteOrderId = null;
+let lastDirectionFetchAt = 0;
+
+function vnDateKeyFromDb(s) {
+  if (!s) return '';
+  const d = new Date(`${s.replace(' ', 'T')}Z`);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+function vnTodayKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+
+async function init() {
+  const cfg = await Api.getMapsConfig();
+  goongMapKey = cfg.goong_maptiles_key || cfg.goong_js_key || cfg.goong_api_key || null;
+  await initMap();
+  await loadOrders();
+  connectSSE();
+  setInterval(loadOrders, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOrders(); });
+  window.addEventListener('focus', loadOrders);
+}
+
+// ── Map ───────────────────────────────────────────────────────────────
+async function initMap() {
+  if (!goongMapKey) {
+    document.getElementById('map').innerHTML =
+      '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#475569;flex-direction:column;gap:8px"><span style="font-size:32px">🗺️</span><span>Cần GOONG_MAPTILES_KEY hợp lệ</span></div>';
+    return;
+  }
+  await loadGoongAssets();
+  goongjs.accessToken = goongMapKey;
+  shipperMap = new goongjs.Map({
+    container: 'map',
+    style: `https://tiles.goong.io/assets/goong_map_web.json?api_key=${encodeURIComponent(goongMapKey)}`,
+    center: [105.8412, 21.0245],
+    zoom: 13,
+  });
+}
+
+// ── Orders ────────────────────────────────────────────────────────────
+async function loadOrders() {
+  try {
+    const orders = await Api.getMyAssignedOrders();
+    renderOrders(orders);
+    document.getElementById('s-today').textContent  = orders.filter(o => vnDateKeyFromDb(o.created_at) === vnTodayKey()).length;
+    document.getElementById('s-active').textContent = orders.filter(o => ['CONFIRMED','PREPARING','READY','DELIVERING'].includes(o.status)).length;
+    document.getElementById('s-done').textContent   = orders.filter(o => o.status === 'DELIVERED').length;
+  } catch(e) { console.error(e); }
+}
+
+function renderOrders(orders) {
+  const el = document.getElementById('orders-list');
+  const myOrders = orders.filter(o => !['DELIVERED','CANCELLED','PENDING'].includes(o.status));
+  if (!myOrders.length) {
+    el.innerHTML = '<div class="empty-state"><span class="empty-icon">📭</span>Chưa có đơn hàng nào<br><span style="font-size:13px"></span></div>';
+    return;
+  }
+  el.innerHTML = myOrders.map(o => `
+    <div class="order-card ${o.status==='DELIVERING'?'active':''}" id="card-${o.id}">
+      <div class="oc-head">
+        <div class="oc-id">Đơn #${o.id}
+          <span class="s-badge ${o.status==='DELIVERING'?'delivering':o.status==='READY'?'ready':'confirmed'}">
+            ${fmt.status(o.status)}
+          </span>
+        </div>
+        <div class="oc-amount">${fmt.money(o.total_amount)}</div>
+      </div>
+      <div class="oc-body">
+        <div class="oc-row"><span>👤</span><span>${o.recipient_name || '—'} · ${o.recipient_phone || '—'}</span></div>
+        <div class="oc-row"><span>💳</span><span>${fmt.paymentSummary(o.payment_method, o.payment_status)}</span></div>
+        <div class="oc-row"><span>📍</span><span>${o.delivery_address}</span></div>
+        <div class="oc-row" style="margin-top:4px"><span>🍽️</span>
+          <span>${(o.items||[]).slice(0,2).map(i=>`${i.name}×${i.quantity}`).join(', ')}${(o.items||[]).length>2?'…':''}</span>
+        </div>
+        ${o.distance_km ? `<div class="oc-row" style="margin-top:4px"><span>🛣️</span><span>${o.distance_km}km · ~${o.duration_minutes}ph</span></div>` : ''}
+        ${o.note ? `<div class="oc-row" style="margin-top:4px"><span>📝</span><span>${o.note}</span></div>` : ''}
+      </div>
+      <div class="oc-foot">
+        ${getButtons(o)}
+      </div>
+    </div>
+  `).join('');
+}
+
+function getButtons(o) {
+  if (o.status === 'READY')
+    return `<button class="btn-orange" onclick="startDelivery(${o.id},${o.delivery_lat||0},${o.delivery_lng||0})">🛵 Lấy hàng & Bắt đầu giao</button>`;
+  if (o.status === 'DELIVERING')
+    return `
+      <button class="btn-ghost" onclick="showRoute(${o.id},${o.delivery_lat||0},${o.delivery_lng||0})">🗺️ Xem đường đi</button>
+      <button class="btn-green" onclick="completeDelivery(${o.id})">✅ Đã giao hàng</button>`;
+  if (['CONFIRMED','PREPARING'].includes(o.status))
+    return `<span style="font-size:12px;color:#64748b">⏳ Đang chờ nhà hàng chuẩn bị...</span>`;
+  return '';
+}
+
+async function startDelivery(orderId, destLat, destLng) {
+  if (!confirm('Xác nhận bắt đầu giao hàng?')) return;
+  try {
+    await Api.updateOrderStatus(orderId, 'DELIVERING');
+    activeOrderId = orderId;
+    toast('Bắt đầu giao hàng!', 'success');
+    if (destLat && destLng && shipperMap) {
+      showDestMarker(destLat, destLng);
+    }
+    loadOrders();
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+async function completeDelivery(orderId) {
+  if (!confirm('Xác nhận đã giao hàng thành công?')) return;
+  try {
+    await Api.updateOrderStatus(orderId, 'DELIVERED');
+    toast('Giao hàng thành công! 🎉', 'success');
+    activeOrderId = null;
+    if (destMarker) { destMarker.remove(); destMarker = null; }
+    loadOrders();
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+async function showRoute(orderId, destLat, destLng) {
+  if (!shipperMap || !destLat || !destLng) return;
+  showDestMarker(destLat, destLng);
+  activeRouteOrderId = orderId;
+  if (Date.now() - lastDirectionFetchAt < 8000) return;
+  lastDirectionFetchAt = Date.now();
+  try {
+    const data = await Api.getDeliveryDirections(orderId);
+    if (data.points && data.points.length > 1) {
+      drawGoongRoute(shipperMap, 'shipper-route', data.points, '#f97316');
+      document.getElementById('map-speed').textContent = `${data.distance_text || (data.distance_km + ' km')} · ${data.duration_text || (data.duration_minutes + ' phút')}`;
+    } else {
+      const trail = await Api.getDeliveryRoute(orderId);
+      if (trail.points && trail.points.length > 1) drawTrail(trail.points);
+    }
+  } catch(e) {
+    console.warn('Route directions:', e);
+    try {
+      const data = await Api.getDeliveryRoute(orderId);
+      if (data.points && data.points.length > 1) drawTrail(data.points);
+    } catch(_) {}
+  }
+  shipperMap.easeTo({ center: [destLng, destLat], zoom: 14, duration: 800 });
+}
+
+function showDestMarker(lat, lng) {
+  if (!shipperMap) return;
+  if (destMarker) destMarker.remove();
+  destMarker = new goongjs.Marker({ color: '#f97316' })
+    .setLngLat([lng, lat])
+    .setPopup(new goongjs.Popup({ offset: 25 }).setText('📍 Điểm giao hàng'))
+    .addTo(shipperMap);
+}
+
+function drawTrail(points) {
+  if (!shipperMap) return;
+  drawGoongRoute(shipperMap, 'shipper-trail', points, '#f97316');
+}
+
+function drawGoongRoute(map, sourceId, points, color) {
+  if (!map || !Array.isArray(points) || points.length < 2) return;
+  const data = {
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: points.map(p => [Number(p.lng), Number(p.lat)]) },
+  };
+  if (!map.isStyleLoaded()) {
+    map.once('load', () => drawGoongRoute(map, sourceId, points, color));
+    return;
+  }
+  if (map.getLayer(sourceId)) map.removeLayer(sourceId);
+  if (map.getSource(sourceId)) map.removeSource(sourceId);
+  map.addSource(sourceId, { type: 'geojson', data });
+  map.addLayer({
+    id: sourceId,
+    type: 'line',
+    source: sourceId,
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': color || '#f97316', 'line-width': 5, 'line-opacity': 0.9 },
+  });
+}
+
+// ── GPS ───────────────────────────────────────────────────────────────
+function toggleGPS() {
+  if (gpsWatcher) {
+    navigator.geolocation.clearWatch(gpsWatcher);
+    gpsWatcher = null;
+    document.getElementById('gps-dot').className   = 'gps-dot off';
+    document.getElementById('gps-title').textContent = 'GPS đã tắt';
+    document.getElementById('gps-btn').textContent  = '📍 Bật GPS';
+    return;
+  }
+  if (!navigator.geolocation) { toast('Trình duyệt không hỗ trợ GPS', 'error'); return; }
+  document.getElementById('gps-btn').textContent = '🔴 Tắt GPS';
+  document.getElementById('gps-dot').className   = 'gps-dot on';
+  document.getElementById('gps-title').textContent = 'GPS đang hoạt động';
+
+  // Firebase init trước khi watch (non-blocking)
+  FirebaseRT.init().then(ok => {
+    if (ok) document.getElementById('gps-title').textContent = 'GPS + Firebase Realtime';
+  });
+
+  gpsWatcher = navigator.geolocation.watchPosition(async pos => {
+    const { latitude:lat, longitude:lng, speed } = pos.coords;
+    const kmh = speed ? Math.round(speed * 3.6) : 0;
+
+    document.getElementById('gps-coords').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById('map-coords').textContent  = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById('map-speed').textContent   = kmh > 0 ? `${kmh} km/h` : '';
+
+    const shipperId = parseInt(Api.getUser()?.id || 0);
+    // Firebase write: customer thấy ngay < 100ms (fire-and-forget)
+    if (FirebaseRT.isReady() && shipperId) {
+      FirebaseRT.writeLocation(shipperId, lat, lng, activeOrderId, kmh);
+    }
+    // API write: lưu DB persistent
+    try {
+      await Api.updateLocation(lat, lng, activeOrderId);
+    } catch(e) { console.warn('GPS update error:', e); }
+
+    // Update marker
+    if (shipperMap) {
+      if (myMarker) myMarker.setLngLat([lng, lat]);
+      else {
+        myMarker = new goongjs.Marker({ color: '#16a34a' })
+          .setLngLat([lng, lat])
+          .setPopup(new goongjs.Popup({ offset: 25 }).setText('🛵 Bạn đang ở đây'))
+          .addTo(shipperMap);
+        shipperMap.easeTo({ center: [lng, lat], zoom: 15, duration: 800 });
+      }
+      if (activeRouteOrderId) {
+        showRoute(activeRouteOrderId, destMarker ? destMarker.getLngLat().lat : 0, destMarker ? destMarker.getLngLat().lng : 0);
+      }
+    }
+  }, err => {
+    document.getElementById('gps-title').textContent = 'Lỗi GPS: ' + err.message;
+  }, { enableHighAccuracy:true, timeout:10000, maximumAge:3000 });
+}
+
+// ── SSE — nhận đơn real-time ──────────────────────────────────────────
+async function connectSSE() {
+  const token = Api.getToken();
+  if (!token) return;
+
+  // ── Firebase Realtime (push thật) ────────────────────────────────
+  const fbReady = await FirebaseRT.init();
+  if (fbReady) {
+    document.getElementById('sse-dot').style.background = '#22c55e';
+    document.getElementById('sse-label').textContent    = '🔥 Firebase Realtime';
+
+    // Listen notification cho shipper (user_id = shipper's id)
+    const shipperId = parseInt(Api.getUser()?.id || 0);
+    if (shipperId) {
+      await FirebaseRT.onNewNotification(shipperId, notif => {
+        toast(`🔔 ${notif.title}`, 'info');
+        loadOrders().then(() => {
+          document.querySelectorAll('.order-card').forEach(c => {
+            c.classList.add('new');
+            setTimeout(() => c.classList.remove('new'), 2500);
+          });
+        });
+        NotifBell.refreshCount();
+      });
+    }
+    return;   // Firebase đảm nhận
+  }
+
+  // ── Fallback: SSE ────────────────────────────────────────────────
+  try {
+    sseSource = new EventSource(`/api/sse/orders/live?token=${token}`);
+    sseSource.addEventListener('connected', () => {
+      document.getElementById('sse-dot').style.background = '#22c55e';
+      document.getElementById('sse-label').textContent    = 'SSE Realtime';
+    });
+    sseSource.addEventListener('new_orders', e => {
+      toast(`🔔 Có đơn hàng mới!`, 'info');
+      loadOrders().then(() => {
+        document.querySelectorAll('.order-card').forEach(c => {
+          c.classList.add('new');
+          setTimeout(() => c.classList.remove('new'), 2000);
+        });
+      });
+    });
+    sseSource.onerror = () => {
+      document.getElementById('sse-dot').style.background = '#ef4444';
+      document.getElementById('sse-label').textContent    = 'Mất kết nối';
+      setTimeout(connectSSE, 5000);
+    };
+  } catch(e) {}
+}
+
+function loadGoongAssets() {
+  return Promise.all([
+    loadStyleOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.css', 'goong-css'),
+    loadScriptOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.js', 'goong-js'),
+  ]);
+}
+
+function loadScriptOnce(src, key) {
+  return new Promise((resolve, reject) => {
+    if (window.goongjs && key === 'goong-js') return resolve();
+    const existing = document.querySelector(`script[data-lib="${key}"]`);
+    if (existing) { existing.addEventListener('load', resolve, { once: true }); existing.addEventListener('error', reject, { once: true }); return; }
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.dataset.lib = key;
+    s.onload = () => resolve();
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+function loadStyleOnce(href, key) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`link[data-lib="${key}"]`)) return resolve();
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    l.dataset.lib = key;
+    l.onload = () => resolve();
+    l.onerror = reject;
+    document.head.appendChild(l);
+  });
+}
+
+function logout() {
+  if (gpsWatcher) navigator.geolocation.clearWatch(gpsWatcher);
+  if (sseSource) sseSource.close();
+  Api.post('/api/auth/logout', {}).catch(()=>{});
+  Api.clearAuth(); window.location.href = '/index.html';
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Food Delivery — Trang chủ</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .hero { background: linear-gradient(135deg,#e85d04,#c64d00); color:#fff;
+            padding: 28px 0; margin-bottom: 24px; }
+    .hero h2 { font-size: 24px; font-weight: 700; margin-bottom: 6px; }
+    .hero p  { opacity: .85; font-size: 15px; }
+    .search-bar { display:flex; gap:8px; margin-top:16px; }
+    .search-bar input { flex:1; padding:10px 14px; border-radius:8px; border:none;
+                        font-size:15px; outline:none; }
+    .search-bar button { padding:10px 18px; background:#fff; color:var(--primary);
+                         border:none; border-radius:8px; font-weight:600; cursor:pointer; }
+    .section-title { font-size:18px; font-weight:700; margin-bottom:16px; }
+    #map { height: 340px; margin-bottom: 24px; }
+    .tag-bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px; }
+    .tag { padding:5px 14px; border-radius:20px; font-size:13px; cursor:pointer;
+           border:1px solid var(--border); background:#fff; transition:all .15s; }
+    .tag.active, .tag:hover { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .no-result { text-align:center; padding:40px; color:var(--text-m); }
+    .restaurant-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:18px; }
+    .r-card { background:#fff; border-radius:var(--radius); overflow:hidden;
+              border:1px solid var(--border); cursor:pointer; transition:transform .15s,box-shadow .15s; }
+    .r-card:hover { transform:translateY(-3px); box-shadow:var(--shadow-md); }
+    .r-img { height:150px; background:linear-gradient(135deg,#fed7aa,#fb923c);
+             display:flex; align-items:center; justify-content:center; font-size:52px; }
+    .r-body { padding:14px; }
+    .r-name  { font-weight:700; font-size:16px; margin-bottom:3px; }
+    .r-addr  { font-size:13px; color:var(--text-m); margin-bottom:6px;
+               white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .r-meta  { display:flex; align-items:center; justify-content:space-between; font-size:13px; }
+    .r-rating { color:#f59e0b; font-weight:600; }
+    .r-dist  { color:var(--text-m); }
+    .r-badge { font-size:11px; padding:2px 8px; border-radius:10px;
+               background:#d1fae5; color:#065f46; font-weight:600; }
+    .r-badge.closed { background:#fee2e2; color:#991b1b; }
+    .weather-bar { background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px;
+                   padding:12px 16px; margin-bottom:20px; display:flex; align-items:center; gap:12px;
+                   font-size:14px; }
+  </style>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="navbar-inner">
+    <a class="navbar-brand" href="/customer/home.html">🛵 Food<span>Delivery</span></a>
+    <div class="navbar-nav">
+      <a href="/customer/home.html">Trang chủ</a>
+      <a href="/customer/orders.html">Đơn hàng</a>
+    </div>
+    <div class="nav-user">
+      <span id="nav-name">...</span>
+      <span id="notif-slot"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+</nav>
+
+<div class="hero">
+  <div class="container">
+    <h2>Xin chào, <span id="hero-name">bạn</span>! 👋</h2>
+    <p>Hôm nay bạn muốn ăn gì?</p>
+    <div class="search-bar">
+      <input id="search-input" type="text" placeholder="Tìm nhà hàng, món ăn...">
+      <button onclick="loadRestaurantsFiltered()">Tìm</button>
+    </div>
+  </div>
+</div>
+
+<div class="container page-content">
+
+  <!-- Weather suggestion -->
+  <div id="weather-bar" class="weather-bar" style="display:none">
+    <span id="weather-icon" style="font-size:24px">🌤️</span>
+    <div>
+      <strong id="weather-text">Thời tiết hôm nay</strong>
+      <div id="weather-suggest" style="color:var(--text-m)"></div>
+    </div>
+  </div>
+
+  <!-- Goong Map -->
+  <div class="section-title">📍 Vị trí của bạn </div>
+  <div id="map"></div>
+
+  <!-- Category tags -->
+  <div class="tag-bar" id="tag-bar">
+    <span class="tag active" onclick="filterByTag(this,'all')">🍽️ Tất cả</span>
+    <span class="tag" onclick="filterByTag(this,'pho')">🍜 Phở</span>
+    <span class="tag" onclick="filterByTag(this,'bun')">🍵 Bún</span>
+    <span class="tag" onclick="filterByTag(this,'pizza')">🍕 Pizza</span>
+    <span class="tag" onclick="filterByTag(this,'com')">🍚 Cơm</span>
+  </div>
+
+  <!-- Restaurant grid -->
+  <div class="section-title">Nhà hàng gần bạn</div>
+  <div id="restaurant-grid" class="restaurant-grid">
+    <div class="loading"><div class="spinner"></div></div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/notif-bell.js"></script>
+<script>
+const user = requireAuth('customer');
+if (user) {
+  document.getElementById('nav-name').textContent = user.name;
+  document.getElementById('hero-name').textContent = user.name.split(' ').pop();
+  NotifBell.mount('#notif-slot');
+}
+
+let allRestaurants = [];
+let userLat = null, userLng = null;
+let customerMap = null, markers = [];
+
+// ── Init ──────────────────────────────────────────────────────────────
+async function init() {
+  await getUserLocation();
+  await loadCuisineTypes();
+  await loadRestaurants();
+  await initGoongMap();
+  loadWeather();
+}
+
+async function loadCuisineTypes() {
+  try {
+    const types = await Api.get('/api/restaurants/cuisine-types');
+    if (!types || !types.length) return;
+    const bar = document.getElementById('tag-bar');
+    const extras = types.map(t =>
+      `<span class="tag" onclick="filterByTag(this,'${t.cuisine_type}')">${cuisineEmoji(t.cuisine_type)} ${t.cuisine_type}</span>`
+    ).join('');
+    bar.innerHTML = `<span class="tag active" onclick="filterByTag(this,'all')">🍽️ Tất cả</span>${extras}`;
+  } catch(e) {
+    // Giữ nguyên tags mặc định trong HTML
+  }
+}
+
+function cuisineEmoji(type) {
+  const map = {'Phở & Bún':'🍜','Pizza':'🍕','Cơm':'🍚','Gà':'🍗','Đồ ăn':'🍽️'};
+  return map[type] || '🍴';
+}
+
+async function getUserLocation() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve();
+    navigator.geolocation.getCurrentPosition(pos => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+      resolve();
+    }, () => {
+      // Default: Hà Nội
+      userLat = 21.0245; userLng = 105.8412;
+      resolve();
+    }, { timeout: 5000 });
+  });
+}
+
+async function loadRestaurants() {
+  try {
+    // Gọi không cần auth - endpoint public
+    const qs = new URLSearchParams();
+    if (userLat) qs.set('lat', userLat);
+    if (userLng) qs.set('lng', userLng);
+    const q = qs.toString();
+    allRestaurants = await Api.get(`/api/restaurants/${q ? '?' + q : ''}`);
+    renderRestaurants(allRestaurants);
+  } catch(e) {
+    console.error('loadRestaurants error:', e);
+    document.getElementById('restaurant-grid').innerHTML =
+      `<div class="no-result">⚠️ Không thể tải nhà hàng: ${e.message}</div>`;
+  }
+}
+
+function renderRestaurants(list) {
+  const grid = document.getElementById('restaurant-grid');
+  if (!list.length) {
+    grid.innerHTML = '<div class="no-result">Không tìm thấy nhà hàng phù hợp</div>';
+    return;
+  }
+  grid.innerHTML = list.map(r => `
+    <div class="r-card" onclick="openRestaurant(${r.id})">
+      <div class="r-img">${restaurantEmoji(r.name)}</div>
+      <div class="r-body">
+        <div class="r-name">${r.name}</div>
+        <div class="r-addr">📍 ${r.address}</div>
+        <div class="r-meta">
+          <span class="r-rating">⭐ ${r.rating || '5.0'} <span style="color:var(--text-m);font-weight:400">(${r.review_count||0})</span></span>
+          ${r.distance_km ? `<span class="r-dist">🛵 ${r.distance_km}km</span>` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px">
+          <span style="color:var(--text-m)">Phí giao: ${r.delivery_fee ? fmt.money(r.delivery_fee) : 'Miễn phí'}</span>
+          <span class="r-badge ${r.is_open ? '' : 'closed'}">${r.is_open ? 'Đang mở' : 'Đóng cửa'}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function restaurantEmoji(name) {
+  const n = name.toLowerCase();
+  if (n.includes('phở')) return '🍜';
+  if (n.includes('bún')) return '🍵';
+  if (n.includes('pizza')) return '🍕';
+  if (n.includes('cơm')) return '🍚';
+  if (n.includes('gà')) return '🍗';
+  return '🍽️';
+}
+
+function openRestaurant(id) {
+  window.location.href = `/customer/order.html?restaurant_id=${id}`;
+}
+
+// ── Search & Filter ───────────────────────────────────────────────────
+let currentTag = 'all';
+
+function filterRestaurants() {
+  const q = document.getElementById('search-input').value.toLowerCase();
+  let filtered = allRestaurants;
+  if (q) filtered = filtered.filter(r =>
+    r.name.toLowerCase().includes(q) || r.address.toLowerCase().includes(q));
+  if (currentTag !== 'all') filtered = filtered.filter(r =>
+    r.name.toLowerCase().includes(currentTag));
+  renderRestaurants(filtered);
+}
+
+function filterByTag(el, tag) {
+  document.querySelectorAll('.tag').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  currentTag = tag;
+  loadRestaurantsFiltered();
+}
+
+async function loadRestaurantsFiltered() {
+  const q = document.getElementById('search-input').value.trim();
+  const grid = document.getElementById('restaurant-grid');
+  grid.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    // Sprint 3: gửi filter lên API thay vì filter client-side
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (currentTag && currentTag !== 'all') params.set('cuisine', currentTag);
+    if (userLat) params.set('lat', userLat);
+    if (userLng) params.set('lng', userLng);
+    const qs = params.toString();
+    const result = await Api.get(`/api/restaurants${qs ? '?' + qs : ''}`);
+    allRestaurants = result;
+    renderRestaurants(result);
+  } catch(e) {
+    grid.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-m)">Không thể tải nhà hàng</div>';
+  }
+}
+
+let searchTimeout = null;
+document.getElementById('search-input').addEventListener('input', () => {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(loadRestaurantsFiltered, 400);
+});
+
+// ── Goong Maps ───────────────────────────────────────────────────────
+async function initGoongMap() {
+  try {
+    const cfg = await Api.getMapsConfig();
+    const goongApiKey = cfg.goong_api_key || '';
+    const goongMapKey = cfg.goong_maptiles_key || cfg.goong_js_key || goongApiKey;
+    if (!goongMapKey) {
+      document.getElementById('map').innerHTML =
+        '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-m)">⚠️ Chưa cấu hình GOONG_MAPTILES_KEY</div>';
+      return;
+    }
+
+    await loadGoongAssets();
+    goongjs.accessToken = goongMapKey;
+
+    customerMap = new goongjs.Map({
+      container: 'map',
+      style: `https://tiles.goong.io/assets/goong_map_web.json?api_key=${encodeURIComponent(goongMapKey)}`,
+      center: [userLng || 105.8412, userLat || 21.0245],
+      zoom: 13,
+    });
+
+    customerMap.on('load', () => {
+      if (userLat && userLng) {
+        const popup = new goongjs.Popup({ offset: 25 }).setText('📍 Vị trí của bạn');
+        const marker = new goongjs.Marker({ color: '#e85d04' })
+          .setLngLat([userLng, userLat])
+          .setPopup(popup)
+          .addTo(customerMap);
+        markers.push(marker);
+      }
+
+      allRestaurants.forEach(r => {
+        if (!r.lat || !r.lng) return;
+        const popup = new goongjs.Popup({ offset: 25 }).setHTML(
+          `<strong>${r.name}</strong><br>⭐ ${r.rating}<br><a href="/customer/order.html?restaurant_id=${r.id}" style="color:#e85d04">Xem menu →</a>`
+        );
+        const marker = new goongjs.Marker()
+          .setLngLat([Number(r.lng), Number(r.lat)])
+          .setPopup(popup)
+          .addTo(customerMap);
+        markers.push(marker);
+      });
+    });
+  } catch(e) {
+    console.warn('Goong map error:', e);
+    document.getElementById('map').style.background = '#f3f4f6';
+    document.getElementById('map').innerHTML =
+      '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#6b7280;flex-direction:column;gap:8px"><span style="font-size:32px">🗺️</span><span>Bản đồ không khả dụng — kiểm tra Goong Map key</span></div>';
+  }
+}
+
+function loadGoongAssets() {
+  return Promise.all([
+    loadStyleOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.css', 'goong-css'),
+    loadScriptOnce('https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/goong-js.js', 'goong-js'),
+  ]);
+}
+
+function loadScriptOnce(src, key) {
+  return new Promise((resolve, reject) => {
+    if (window.goongjs && key === 'goong-js') return resolve();
+    const existing = document.querySelector(`script[data-lib="${key}"]`);
+    if (existing) { existing.addEventListener('load', resolve, { once: true }); existing.addEventListener('error', reject, { once: true }); return; }
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.dataset.lib = key;
+    s.onload = () => resolve();
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+function loadStyleOnce(href, key) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`link[data-lib="${key}"]`)) return resolve();
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = href;
+    l.dataset.lib = key;
+    l.onload = () => resolve();
+    l.onerror = reject;
+    document.head.appendChild(l);
+  });
+}
+
+// ── Weather (qua integration proxy → OpenWeatherMap) ─────────────────
+async function loadWeather() {
+  try {
+    const lat = userLat || 21.0245;
+    const lng = userLng || 105.8412;
+    const data = await Api.get(`/api/restaurants/weather?lat=${lat}&lng=${lng}`, false);
+    if (data && data.condition) showWeather(data);
+  } catch {
+    // Silent fail — weather là tính năng phụ
+  }
+}
+
+function showWeather(data) {
+  const bar = document.getElementById('weather-bar');
+  document.getElementById('weather-icon').textContent  = data.icon || '🌤️';
+  document.getElementById('weather-text').textContent  =
+    `${data.temp}°C — ${data.description || data.condition}${data.city ? ' · ' + data.city : ''}`;
+  document.getElementById('weather-suggest').textContent = data.suggestion || 'Chúc bạn ngon miệng!';
+  bar.style.display = 'flex';
+  if (data.is_mock) bar.title = 'Dev mode: dữ liệu mẫu (thêm OPENWEATHER_API_KEY để xem thật)';
+}
+
+function logout() {
+  Api.clearAuth();
+  window.location.href = '/index.html';
+}
+
+init();
+</script>
+</body>
+</html>

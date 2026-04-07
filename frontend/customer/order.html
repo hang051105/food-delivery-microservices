@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Food Delivery — Đặt hàng</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .order-layout { display:grid; grid-template-columns:1fr 360px; gap:20px; align-items:start; }
+    .menu-section { }
+    .cart-section { position:sticky; top:74px; }
+
+    /* Menu */
+    .menu-item { display:flex; align-items:center; gap:14px; padding:14px 0;
+                 border-bottom:1px solid var(--border); }
+    .menu-item:last-child { border-bottom:none; }
+    .item-img  { width:72px; height:72px; border-radius:8px; object-fit:cover;
+                 background:linear-gradient(135deg,#fed7aa,#fb923c);
+                 display:flex; align-items:center; justify-content:center; font-size:28px;
+                 flex-shrink:0; }
+    .item-info { flex:1; }
+    .item-name { font-weight:600; font-size:15px; margin-bottom:2px; }
+    .item-desc { font-size:13px; color:var(--text-m); margin-bottom:4px; }
+    .item-price { font-weight:700; color:var(--primary); }
+    .qty-ctrl  { display:flex; align-items:center; gap:8px; }
+    .qty-btn   { width:28px; height:28px; border-radius:50%; border:1px solid var(--border);
+                 background:#fff; cursor:pointer; font-size:16px; display:flex;
+                 align-items:center; justify-content:center; transition:all .15s; }
+    .qty-btn:hover { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .qty-num   { font-weight:600; min-width:20px; text-align:center; }
+
+    /* Cart */
+    .cart-card { background:#fff; border-radius:var(--radius); border:1px solid var(--border);
+                 overflow:hidden; }
+    .cart-header { padding:16px 20px; background:var(--primary); color:#fff; font-weight:700; font-size:16px; }
+    .cart-items  { padding:0 20px; max-height:220px; overflow-y:auto; }
+    .cart-item   { display:flex; justify-content:space-between; padding:10px 0;
+                   border-bottom:1px solid var(--border); font-size:14px; }
+    .cart-item:last-child { border-bottom:none; }
+    .cart-footer { padding:16px 20px; border-top:2px solid var(--border); }
+    .cart-total  { display:flex; justify-content:space-between; font-size:16px;
+                   font-weight:700; margin-bottom:12px; }
+    .cart-total span:last-child { color:var(--primary); }
+    .empty-cart  { text-align:center; padding:32px; color:var(--text-m); font-size:14px; }
+
+    /* Address autocomplete */
+    .autocomplete-wrap { position:relative; }
+    .autocomplete-list { position:absolute; top:100%; left:0; right:0; background:#fff;
+                         border:1px solid var(--border); border-top:none; border-radius:0 0 8px 8px;
+                         z-index:50; max-height:200px; overflow-y:auto; }
+    .autocomplete-item { padding:10px 12px; font-size:14px; cursor:pointer;
+                         border-bottom:1px solid var(--border); }
+    .autocomplete-item:hover { background:var(--bg); }
+    .autocomplete-item:last-child { border-bottom:none; }
+
+    /* Payment modal */
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:200;
+                     display:flex; align-items:center; justify-content:center; padding:16px; }
+    .modal { background:#fff; border-radius:16px; padding:28px; max-width:440px; width:100%;
+             max-height:90vh; overflow-y:auto; }
+    .modal h3 { font-size:18px; font-weight:700; margin-bottom:20px; text-align:center; }
+    .bank-info { background:var(--bg); border-radius:10px; padding:16px; margin-bottom:16px; }
+    .bank-row  { display:flex; justify-content:space-between; padding:6px 0; font-size:14px;
+                 border-bottom:1px solid var(--border); }
+    .bank-row:last-child { border-bottom:none; }
+    .bank-row .label { color:var(--text-m); }
+    .bank-row .value { font-weight:600; }
+    .bank-row .value.highlight { color:var(--primary); font-size:16px; }
+    .qr-wrap { text-align:center; margin:16px 0; }
+    .qr-wrap img { border-radius:10px; border:1px solid var(--border); max-width:200px; }
+    .copy-btn { font-size:12px; margin-left:6px; color:var(--primary); cursor:pointer; }
+    .step-indicator { display:flex; gap:6px; margin-bottom:16px; }
+    .step { flex:1; height:4px; border-radius:2px; background:var(--border); }
+    .step.active { background:var(--primary); }
+    .order-note { background:#fef3c7; border:1px solid #fde68a; border-radius:8px;
+                  padding:12px; font-size:13px; color:#92400e; margin-bottom:12px; }
+  </style>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="navbar-inner">
+    <a class="navbar-brand" href="/customer/home.html">🛵 Food<span>Delivery</span></a>
+    <div class="navbar-nav">
+      <a href="/customer/home.html">← Quay lại</a>
+    </div>
+    <div class="nav-user">
+      <span id="nav-name">...</span>
+      <span id="notif-slot"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+</nav>
+
+<div class="container page-content">
+  <!-- Restaurant header -->
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-body" style="display:flex;align-items:center;gap:16px">
+      <div style="font-size:48px" id="r-emoji">🍽️</div>
+      <div>
+        <div style="font-size:20px;font-weight:700" id="r-name">Đang tải...</div>
+        <div style="color:var(--text-m);font-size:14px" id="r-addr"></div>
+        <div style="margin-top:4px" id="r-rating"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="order-layout">
+    <!-- Menu -->
+    <div>
+      <div class="card">
+        <div class="card-header">🍽️ Thực đơn</div>
+        <div class="card-body" id="menu-list">
+          <div class="loading"><div class="spinner"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cart -->
+    <div class="cart-section">
+      <div class="cart-card">
+        <div class="cart-header">🛒 Giỏ hàng</div>
+        <div class="cart-items" id="cart-items">
+          <div class="empty-cart">Chưa có món nào<br>Thêm từ thực đơn nhé!</div>
+        </div>
+        <div class="cart-footer">
+          <div class="form-group" style="padding:12px;border:1px solid var(--border);border-radius:12px;background:#fff7ed">
+            <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
+              <input id="same-as-buyer" type="checkbox" onchange="toggleRecipientMode()" style="margin-top:3px">
+              <div>
+                <div style="font-weight:700">Đặt hàng hộ </div>
+              </div>
+            </label>
+            <div id="buyer-summary" style="margin-top:8px;font-size:12px;color:var(--text-m)"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="recipient-name-label">Tên người nhận</label>
+            <input id="recipient-name" class="form-control" type="text" placeholder="Họ và tên người nhận...">
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="recipient-phone-label">Số điện thoại người nhận</label>
+            <input id="recipient-phone" class="form-control" type="tel" placeholder="Nhập số điện thoại....">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Địa chỉ giao hàng</label>
+            <div class="autocomplete-wrap">
+              <input id="delivery-addr" class="form-control" type="text"
+                     placeholder="Nhập địa chỉ..." oninput="onAddrInput()">
+              <div id="addr-suggestions" class="autocomplete-list" style="display:none"></div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ghi chú</label>
+            <input id="order-note" class="form-control" type="text" placeholder="Không cay, ít đường...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Hình thức thanh toán</label>
+            <div style="display:grid;gap:8px">
+              <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer">
+                <input type="radio" name="payment-method" value="bank_transfer" checked>
+                <div>
+                  <div style="font-weight:600">💳 Thanh toán ngay</div>
+                  <div style="font-size:12px;color:var(--text-m)">Chuyển khoản trước.</div>
+                </div>
+              </label>
+              <label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer">
+                <input type="radio" name="payment-method" value="cod">
+                <div>
+                  <div style="font-weight:600">💵 Thanh toán sau khi nhận hàng</div>
+                  <div style="font-size:12px;color:var(--text-m)">Shipper thu tiền khi giao hàng.</div>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--text-m);margin-bottom:8px">
+            <span>Phí giao hàng</span>
+            <span id="delivery-fee-display">—</span>
+          </div>
+          <div class="cart-total">
+            <span>Tổng cộng</span>
+            <span id="cart-total">0đ</span>
+          </div>
+          <button class="btn btn-primary btn-block btn-lg" onclick="placeOrder()" id="order-btn" disabled>
+            Đặt hàng
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Payment Modal -->
+<div id="payment-modal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h3>💳 Thanh toán đơn hàng</h3>
+    <div class="step-indicator">
+      <div class="step active" id="step1"></div>
+      <div class="step" id="step2"></div>
+      <div class="step" id="step3"></div>
+    </div>
+
+    <div id="payment-content">
+      <!-- Filled dynamically -->
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:16px">
+      <button class="btn btn-secondary" style="flex:1" onclick="closePayment()">Để sau</button>
+      <button class="btn btn-primary" style="flex:1" onclick="checkPayment()" id="check-btn">
+        Đã chuyển khoản ✓
+      </button>
+    </div>
+
+    <!-- Dev only -->
+    <button class="btn btn-secondary btn-block btn-sm" style="margin-top:8px;font-size:12px"
+            onclick="devSimulatePayment()" id="dev-btn">
+       Giả lập thanh toán
+    </button>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/notif-bell.js"></script>
+<script>
+const user = requireAuth('customer');
+if (user) {
+  document.getElementById('nav-name').textContent = user.name;
+  NotifBell.mount('#notif-slot');
+}
+
+const params = new URLSearchParams(location.search);
+const resumePaymentOrderId = parseInt(params.get('resume_payment'));
+let restaurantId = parseInt(params.get('restaurant_id'));
+if (!restaurantId && !resumePaymentOrderId) window.location.href = '/customer/home.html';
+
+let menuItems = [];
+let cart = {};       // { item_id: { item, qty } }
+let currentOrder = null;
+let addrTimeout = null;
+
+// ── Load restaurant + menu ────────────────────────────────────────────
+async function init() {
+  try {
+    if (resumePaymentOrderId) {
+      const [order, payment] = await Promise.all([
+        Api.getOrder(resumePaymentOrderId),
+        Api.getPayment(resumePaymentOrderId),
+      ]);
+      restaurantId = order.restaurant_id;
+      currentOrder = order;
+
+      const [restaurant, menu] = await Promise.all([
+        Api.getRestaurant(restaurantId),
+        Api.getMenu(restaurantId),
+      ]);
+      menuItems = menu;
+      fillRestaurantInfo(restaurant);
+      renderMenu(menu);
+      prefillRecipientFields(order);
+      renderCart();
+
+      if (payment.method === 'bank_transfer' && payment.status !== 'PAID') {
+        toast('Tiếp tục thanh toán đơn hàng #' + order.id, 'info');
+        showPaymentModal(order, payment);
+      } else {
+        toast('Đơn này không cần thanh toán lại.', 'info');
+      }
+      return;
+    }
+
+    const [restaurant, menu] = await Promise.all([
+      Api.getRestaurant(restaurantId),
+      Api.getMenu(restaurantId),
+    ]);
+    menuItems = menu;
+
+    fillRestaurantInfo(restaurant);
+    prefillRecipientFields();
+    renderMenu(menu);
+  } catch(e) {
+    toast('Không thể tải thông tin nhà hàng: ' + e.message, 'error');
+  }
+}
+
+function restaurantEmoji(name) {
+  const n = name.toLowerCase();
+  if (n.includes('phở')) return '🍜';
+  if (n.includes('bún')) return '🍵';
+  if (n.includes('pizza')) return '🍕';
+  return '🍽️';
+}
+
+function fillRestaurantInfo(restaurant) {
+  document.getElementById('r-name').textContent = restaurant.name;
+  window._restaurantDeliveryFee = restaurant.delivery_fee || 0;
+  document.getElementById('r-addr').textContent = '📍 ' + restaurant.address;
+  document.getElementById('r-rating').innerHTML =
+    `<span style="color:#f59e0b">⭐ ${restaurant.rating}</span>
+     <span style="color:var(--text-m);font-size:13px;margin-left:8px">${restaurant.phone}</span>`;
+  document.getElementById('r-emoji').textContent = restaurantEmoji(restaurant.name);
+}
+
+function getSelectedPaymentMethod() {
+  return document.querySelector('input[name="payment-method"]:checked')?.value || 'bank_transfer';
+}
+
+function buyerInfo() {
+  const localUser = Api.getUser() || user || {};
+  return {
+    name: (localUser.name || '').trim(),
+    phone: (localUser.phone || '').trim(),
+  };
+}
+
+function refreshBuyerSummary() {
+  const info = buyerInfo();
+  const summary = document.getElementById('buyer-summary');
+  if (summary) summary.textContent = `Người đặt hàng: ${info.name || '—'} · ${info.phone || '—'}`;
+}
+
+function toggleRecipientMode(forceChecked = null) {
+  const checkbox = document.getElementById('same-as-buyer');
+  if (!checkbox) return;
+  if (typeof forceChecked === 'boolean') checkbox.checked = forceChecked;
+
+  const orderForOther = checkbox.checked; // checked = đặt hàng hộ
+  const selfOrder = !orderForOther;       // unchecked = tự đặt
+  const info = buyerInfo();
+
+  const nameInput = document.getElementById('recipient-name');
+  const phoneInput = document.getElementById('recipient-phone');
+  const nameLabel = document.getElementById('recipient-name-label');
+  const phoneLabel = document.getElementById('recipient-phone-label');
+
+  if (nameLabel) {
+    nameLabel.textContent = selfOrder ? 'Tên người nhận ' : 'Tên người nhận';
+  }
+  if (phoneLabel) {
+    phoneLabel.textContent = selfOrder ? 'Số điện thoại người nhận ' : 'Số điện thoại người nhận';
+  }
+
+  [nameInput, phoneInput].forEach(input => {
+    if (!input) return;
+    input.readOnly = selfOrder;
+    input.style.background = selfOrder ? '#f8fafc' : '#fff';
+  });
+
+  if (selfOrder) {
+    if (nameInput) nameInput.value = info.name || '';
+    if (phoneInput) phoneInput.value = info.phone || '';
+  } else {
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
+  }
+}
+
+function prefillRecipientFields(order = null) {
+  const info = buyerInfo();
+  const nameInput = document.getElementById('recipient-name');
+  const phoneInput = document.getElementById('recipient-phone');
+  const addrInput = document.getElementById('delivery-addr');
+  const checkbox = document.getElementById('same-as-buyer');
+
+  const recipientName = (order?.recipient_name || info.name || '').trim();
+  const recipientPhone = (order?.recipient_phone || info.phone || '').trim();
+
+  const selfOrder = !!(
+    recipientName === (info.name || '').trim() &&
+    recipientPhone === (info.phone || '').trim()
+  );
+
+  const orderForOther = !selfOrder; // checked = đặt hàng hộ
+
+  if (checkbox) checkbox.checked = orderForOther;
+  if (nameInput) nameInput.value = recipientName;
+  if (phoneInput) phoneInput.value = recipientPhone;
+  if (addrInput && order?.delivery_address) addrInput.value = order.delivery_address;
+
+  refreshBuyerSummary();
+  toggleRecipientMode(orderForOther);
+}
+
+function renderMenu(items) {
+  const el = document.getElementById('menu-list');
+  if (!items.length) { el.innerHTML = '<div class="loading">Chưa có món ăn</div>'; return; }
+  el.innerHTML = items.map(item => `
+    <div class="menu-item">
+      <div class="item-img">${itemEmoji(item.name)}</div>
+      <div class="item-info">
+        <div class="item-name">${item.name}</div>
+        <div class="item-desc">${item.description || ''}</div>
+        <div class="item-price">${fmt.money(item.price)}</div>
+      </div>
+      <div class="qty-ctrl">
+        <button class="qty-btn" onclick="changeQty(${item.id}, -1)">−</button>
+        <span class="qty-num" id="qty-${item.id}">0</span>
+        <button class="qty-btn" onclick="changeQty(${item.id}, 1)">+</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function itemEmoji(name) {
+  const n = name.toLowerCase();
+  if (n.includes('phở') || n.includes('bún')) return '🍜';
+  if (n.includes('pizza')) return '🍕';
+  if (n.includes('gà')) return '🍗';
+  if (n.includes('cơm')) return '🍚';
+  if (n.includes('quẩy')) return '🥖';
+  return '🍽️';
+}
+
+// ── Cart ──────────────────────────────────────────────────────────────
+function changeQty(itemId, delta) {
+  const item = menuItems.find(i => i.id === itemId);
+  if (!item) return;
+  const cur = (cart[itemId]?.qty || 0) + delta;
+  if (cur <= 0) { delete cart[itemId]; }
+  else { cart[itemId] = { item, qty: cur }; }
+  document.getElementById(`qty-${itemId}`).textContent = cur <= 0 ? 0 : cur;
+  renderCart();
+}
+
+function renderCart() {
+  const items = Object.values(cart);
+  const cartEl = document.getElementById('cart-items');
+  const btn    = document.getElementById('order-btn');
+
+  if (!items.length) {
+    cartEl.innerHTML = '<div class="empty-cart">Chưa có món nào<br>Thêm từ thực đơn nhé!</div>';
+    document.getElementById('cart-total').textContent = '0đ';
+    btn.disabled = true;
+    return;
+  }
+
+  const subtotal     = items.reduce((s, { item, qty }) => s + item.price * qty, 0);
+  const deliveryFee  = window._restaurantDeliveryFee || 0;
+  const total        = subtotal + deliveryFee;
+  cartEl.innerHTML = items.map(({ item, qty }) => `
+    <div class="cart-item">
+      <span>${item.name} × ${qty}</span>
+      <span>${fmt.money(item.price * qty)}</span>
+    </div>
+  `).join('');
+  const feeEl = document.getElementById('delivery-fee-display');
+  if (feeEl) feeEl.textContent = deliveryFee > 0 ? fmt.money(deliveryFee) : 'Miễn phí';
+  document.getElementById('cart-total').textContent = fmt.money(total);
+  btn.disabled = false;
+}
+
+// ── Address autocomplete (Goong) ──────────────────────────────────────
+function onAddrInput() {
+  clearTimeout(addrTimeout);
+  const q = document.getElementById('delivery-addr').value.trim();
+  if (q.length < 3) { document.getElementById('addr-suggestions').style.display = 'none'; return; }
+  addrTimeout = setTimeout(() => fetchSuggestions(q), 400);
+}
+
+async function fetchSuggestions(q) {
+  try {
+    const suggestions = await Api.addressAutocomplete(q);
+    const el = document.getElementById('addr-suggestions');
+    if (!suggestions.length) { el.style.display = 'none'; return; }
+    el.innerHTML = suggestions.map(s => `
+      <div class="autocomplete-item" onclick="selectAddr('${s.description.replace(/'/g,"\\'")}')">
+        📍 ${s.description}
+      </div>
+    `).join('');
+    el.style.display = 'block';
+  } catch(e) { /* silent */ }
+}
+
+function selectAddr(addr) {
+  document.getElementById('delivery-addr').value = addr;
+  document.getElementById('addr-suggestions').style.display = 'none';
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.autocomplete-wrap'))
+    document.getElementById('addr-suggestions').style.display = 'none';
+});
+
+// ── Place order ───────────────────────────────────────────────────────
+async function placeOrder() {
+  const recipientName = document.getElementById('recipient-name').value.trim();
+  const recipientPhone = document.getElementById('recipient-phone').value.trim();
+  const addr = document.getElementById('delivery-addr').value.trim();
+  const note = document.getElementById('order-note').value.trim();
+  if (!recipientName) { toast('Vui lòng nhập tên người nhận', 'error'); return; }
+  if (!recipientPhone) { toast('Vui lòng nhập số điện thoại người nhận', 'error'); return; }
+  if (!addr) { toast('Vui lòng nhập địa chỉ giao hàng', 'error'); return; }
+  if (!Object.keys(cart).length) { toast('Giỏ hàng trống', 'error'); return; }
+
+  const btn = document.getElementById('order-btn');
+  btn.disabled = true; btn.textContent = 'Đang đặt...';
+
+  try {
+    const items = Object.values(cart).map(({ item, qty }) => ({
+      menu_item_id: item.id,
+      quantity:     qty,
+      name:         item.name,
+      price:        item.price,
+    }));
+
+    const paymentMethod = getSelectedPaymentMethod();
+    const result = await Api.createOrder({
+      restaurant_id:    restaurantId,
+      items,
+      recipient_name:   recipientName,
+      recipient_phone:  recipientPhone,
+      delivery_address: addr,
+      note,
+      payment_method:   paymentMethod,
+    });
+
+    currentOrder = result.order;
+    toast('Đặt hàng thành công!', 'success');
+
+    if (result.payment?.method === 'cod') {
+      toast('Bạn đã chọn thanh toán sau khi nhận hàng.', 'info');
+      window.location.href = `/customer/tracking.html?order_id=${result.order.id}`;
+      return;
+    }
+
+    showPaymentModal(result.order, result.payment);
+  } catch(e) {
+    toast('Lỗi đặt hàng: ' + e.message, 'error');
+    btn.disabled = false; btn.textContent = 'Đặt hàng';
+  }
+}
+
+// ── Payment Modal (SePay) ─────────────────────────────────────────────
+async function showPaymentModal(order, payment) {
+  const modal = document.getElementById('payment-modal');
+
+  if (payment?.method === 'cod') {
+    modal.style.display = 'flex';
+    document.getElementById('payment-content').innerHTML = `
+      <div class="order-note">Đơn hàng này dùng hình thức <strong>thanh toán sau khi nhận hàng</strong>.</div>
+      <div class="bank-info">
+        <div class="bank-row"><span class="label">Phương thức</span><span class="value">${fmt.paymentMethod(payment.method)}</span></div>
+        <div class="bank-row"><span class="label">Trạng thái</span><span class="value">${fmt.paymentStatus(payment.status, payment.method)}</span></div>
+        <div class="bank-row"><span class="label">Ghi chú</span><span class="value">Shipper sẽ thu tiền khi giao hàng.</span></div>
+      </div>
+    `;
+    document.getElementById('check-btn').style.display = 'none';
+    document.getElementById('dev-btn').style.display = 'none';
+    return;
+  }
+
+  modal.style.display = 'flex';
+  document.getElementById('check-btn').style.display = '';
+  document.getElementById('dev-btn').style.display = '';
+
+  try {
+    const bankInfo = await Api.getBankInfo(order.id);
+    document.getElementById('payment-content').innerHTML = `
+      <div class="bank-info">
+        <div class="bank-row">
+          <span class="label">Ngân hàng</span>
+          <span class="value">${bankInfo.bank_name}</span>
+        </div>
+        <div class="bank-row">
+          <span class="label">Số tài khoản</span>
+          <span class="value">${bankInfo.account_number}
+            <span class="copy-btn" onclick="copyText('${bankInfo.account_number}')">📋 Sao chép</span>
+          </span>
+        </div>
+        <div class="bank-row">
+          <span class="label">Chủ tài khoản</span>
+          <span class="value">${bankInfo.account_name}</span>
+        </div>
+        <div class="bank-row">
+          <span class="label">Số tiền</span>
+          <span class="value highlight">${fmt.money(bankInfo.amount)}</span>
+        </div>
+        <div class="bank-row">
+          <span class="label">Nội dung CK</span>
+          <span class="value highlight">${bankInfo.transfer_content}
+            <span class="copy-btn" onclick="copyText('${bankInfo.transfer_content}')">📋 Sao chép</span>
+          </span>
+        </div>
+      </div>
+      <div class="qr-wrap">
+        <p style="font-size:13px;color:var(--text-m);margin-bottom:8px">Quét QR để chuyển khoản nhanh</p>
+        <img src="${bankInfo.qr_url}" alt="QR thanh toán"
+             onerror="this.src='';this.style='display:none'">
+        <p style="font-size:12px;color:var(--text-m);margin-top:8px">
+          Powered by <strong>SePay</strong>
+        </p>
+      </div>
+    `;
+    [1,2,3].forEach(i => document.getElementById(`step${i}`).classList.toggle('active', i===1));
+  } catch(e) {
+    document.getElementById('payment-content').innerHTML =
+      `<p style="color:var(--danger)">Không thể tải thông tin thanh toán: ${e.message}</p>`;
+  }
+}
+
+async function checkPayment() {
+  document.getElementById('check-btn').textContent = 'Đang kiểm tra...';
+  document.getElementById('check-btn').disabled = true;
+  try {
+    const payment = await Api.getPayment(currentOrder.id);
+    if (payment.status === 'PAID') {
+      toast('Thanh toán đã được xác nhận!', 'success');
+      setTimeout(() => {
+        window.location.href = `/customer/tracking.html?order_id=${currentOrder.id}`;
+      }, 1000);
+    } else {
+      toast('Chưa nhận được thanh toán. Vui lòng thử lại sau vài giây.', 'info');
+      document.getElementById('check-btn').textContent = 'Đã chuyển khoản ✓';
+      document.getElementById('check-btn').disabled = false;
+    }
+  } catch(e) {
+    toast('Lỗi kiểm tra: ' + e.message, 'error');
+    document.getElementById('check-btn').disabled = false;
+  }
+}
+
+async function devSimulatePayment() {
+  try {
+    await Api.testPayment(currentOrder.id);
+    toast('✅ [DEV] Thanh toán giả lập thành công!', 'success');
+    setTimeout(() => {
+      window.location.href = `/customer/tracking.html?order_id=${currentOrder.id}`;
+    }, 1000);
+  } catch(e) {
+    toast('Dev payment error: ' + e.message, 'error');
+  }
+}
+
+function closePayment() {
+  document.getElementById('payment-modal').style.display = 'none';
+  window.location.href = `/customer/orders.html`;
+}
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => toast('Đã sao chép!', 'success'));
+}
+
+function logout() { Api.clearAuth(); window.location.href = '/index.html'; }
+
+init();
+</script>
+</body>
+</html>

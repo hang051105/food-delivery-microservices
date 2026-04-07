@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Admin — Quản lý nhà hàng</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+  <style>
+    .admin-layout { display:grid; grid-template-columns:220px 1fr; min-height:calc(100vh - 58px); }
+    .sidebar { background:#1b1b1e; color:#fff; padding:20px 0; }
+    .sidebar-logo { padding:0 20px 20px; font-size:15px; font-weight:700; color:var(--primary); border-bottom:1px solid #333; margin-bottom:16px; }
+    .sidebar-nav a { display:flex; align-items:center; gap:10px; padding:10px 20px; color:#9ca3af; text-decoration:none; font-size:14px; transition:all .15s; }
+    .sidebar-nav a:hover, .sidebar-nav a.active { background:#333; color:#fff; }
+    .sidebar-nav a.active { border-left:3px solid var(--primary); }
+    .admin-main { padding:24px; background:var(--bg); }
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:200;
+                     display:flex; align-items:center; justify-content:center; padding:16px; }
+    .modal { background:#fff; border-radius:14px; padding:28px; max-width:500px; width:100%; max-height:90vh; overflow-y:auto; }
+    .modal-title { font-size:18px; font-weight:700; margin-bottom:20px; }
+    .menu-panel { background:var(--bg); border-radius:10px; padding:16px; margin-top:16px; }
+    .menu-item-row { display:flex; justify-content:space-between; align-items:center;
+                     padding:8px 0; border-bottom:1px solid var(--border); font-size:14px; }
+    .menu-item-row:last-child { border-bottom:none; }
+  </style>
+</head>
+<body>
+<nav class="navbar">
+  <div class="navbar-inner">
+    <a class="navbar-brand" href="/admin/dashboard.html">👑 Admin<span>Panel</span></a>
+    <div class="nav-user">
+      <span id="nav-name">...</span>
+      <span id="notif-slot"></span>
+      <span class="nav-badge">Admin</span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Đăng xuất</button>
+    </div>
+  </div>
+</nav>
+
+<div class="admin-layout">
+  <aside class="sidebar">
+    <div class="sidebar-logo">🛵 Food Delivery</div>
+    <nav class="sidebar-nav">
+      <a href="/admin/dashboard.html">📊 Dashboard</a>
+      <a href="/admin/restaurants.html" class="active">🍽️ Nhà hàng</a>
+    </nav>
+  </aside>
+
+  <main class="admin-main">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
+      <h1 style="font-size:22px;font-weight:700">🍽️ Quản lý nhà hàng</h1>
+      <button class="btn btn-primary" onclick="openModal()">+ Thêm nhà hàng</button>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>ID</th><th>Tên nhà hàng</th><th>Địa chỉ</th>
+            <th>Rating</th><th>Trạng thái</th><th>Thao tác</th>
+          </tr></thead>
+          <tbody id="restaurants-tbody">
+            <tr><td colspan="6" style="text-align:center;padding:24px"><div class="spinner"></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Add/Edit Restaurant Modal -->
+<div id="restaurant-modal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <div class="modal-title" id="modal-title">Thêm nhà hàng mới</div>
+    <div class="form-group">
+      <label class="form-label">Tên nhà hàng *</label>
+      <input id="r-name" class="form-control" placeholder="Phở Hà Nội">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Mô tả</label>
+      <input id="r-desc" class="form-control" placeholder="Phở truyền thống...">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Địa chỉ * <span style="font-size:12px;color:var(--text-m)">(Goong sẽ tự geocode)</span></label>
+      <input id="r-addr" class="form-control" placeholder="144 Xuân Thủy, Cầu Giấy, Hà Nội">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Điện thoại</label>
+        <input id="r-phone" class="form-control" placeholder="024xxxxxxx">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Loại ẩm thực</label>
+        <select id="r-cuisine" class="form-control">
+          <option value="Do an">Đồ ăn</option>
+          <option value="Pho & Bun">Phở &amp; Bún</option>
+          <option value="Pizza">Pizza</option>
+          <option value="Com">Cơm</option>
+          <option value="Ga">Gà</option>
+          <option value="Hai san">Hải sản</option>
+          <option value="Chay">Đồ chay</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Phí giao hàng (đ)</label>
+        <input id="r-delivery-fee" class="form-control" type="number" placeholder="15000">
+      </div>
+      <div class="form-group">
+        <label class="form-label">URL ảnh</label>
+        <input id="r-img" class="form-control" placeholder="https://...">
+      </div>
+    </div>
+
+    <!-- Menu section (chỉ hiện khi edit) -->
+    <div id="menu-section" style="display:none">
+      <div style="font-weight:600;margin-bottom:12px;padding-top:16px;border-top:1px solid var(--border)">
+        🍽️ Thực đơn
+      </div>
+      <div id="menu-list" class="menu-panel"></div>
+      <div style="margin-top:12px;padding:12px;background:#fff;border-radius:8px;border:1px solid var(--border)">
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px">+ Thêm món mới</div>
+        <div class="form-row">
+          <input id="new-item-name"  class="form-control" placeholder="Tên món">
+          <input id="new-item-price" class="form-control" type="number" placeholder="Giá (VNĐ)">
+        </div>
+        <input id="new-item-desc" class="form-control" placeholder="Mô tả" style="margin-top:8px">
+        <button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="addMenuItem()">Thêm món</button>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:20px">
+      <button class="btn btn-secondary" style="flex:1" onclick="closeModal()">Hủy</button>
+      <button class="btn btn-primary" style="flex:1" onclick="saveRestaurant()" id="save-btn">Lưu</button>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/notif-bell.js"></script>
+<script>
+const user = requireAuth('admin');
+if (user) {
+  document.getElementById('nav-name').textContent = user.name;
+  NotifBell.mount('#notif-slot');
+}
+
+let editingId = null;
+let currentMenuItems = [];
+
+async function loadRestaurants() {
+  try {
+    const list = await Api.getRestaurants();
+    document.getElementById('restaurants-tbody').innerHTML = list.map(r => `
+      <tr>
+        <td>#${r.id}</td>
+        <td><strong>${r.name}</strong></td>
+        <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.address}</td>
+        <td>⭐ ${r.rating}</td>
+        <td><span class="badge ${r.is_open?'badge-confirmed':'badge-cancelled'}">${r.is_open?'Đang mở':'Đóng cửa'}</span></td>
+        <td>
+          <button class="btn btn-secondary btn-sm" onclick="editRestaurant(${r.id})">✏️ Sửa</button>
+          <button class="btn btn-${r.is_open?'danger':'success'} btn-sm" onclick="toggleOpen(${r.id}, ${r.is_open})">
+            ${r.is_open?'🔒 Đóng':'🔓 Mở'}
+          </button>
+        </td>
+      </tr>
+    `).join('');
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+function openModal(id = null) {
+  editingId = id;
+  ['r-name','r-desc','r-addr','r-phone','r-img','r-delivery-fee'].forEach(f => document.getElementById(f).value = '');
+  document.getElementById('menu-section').style.display = 'none';
+  document.getElementById('modal-title').textContent = id ? 'Chỉnh sửa nhà hàng' : 'Thêm nhà hàng mới';
+  document.getElementById('restaurant-modal').style.display = 'flex';
+}
+
+async function editRestaurant(id) {
+  openModal(id);
+  try {
+    const [r, menu] = await Promise.all([Api.getRestaurant(id), Api.getMenu(id)]);
+    document.getElementById('r-name').value         = r.name;
+    document.getElementById('r-desc').value         = r.description || '';
+    document.getElementById('r-addr').value         = r.address;
+    document.getElementById('r-phone').value        = r.phone || '';
+    document.getElementById('r-img').value          = r.image_url || '';
+    document.getElementById('r-cuisine').value      = r.cuisine_type || 'Do an';
+    document.getElementById('r-delivery-fee').value = r.delivery_fee || 15000;
+    currentMenuItems = menu;
+    renderMenuList(menu);
+    document.getElementById('menu-section').style.display = 'block';
+  } catch(e) { toast('Lỗi tải dữ liệu: ' + e.message, 'error'); }
+}
+
+function renderMenuList(items) {
+  document.getElementById('menu-list').innerHTML = items.length
+    ? items.map(i => `
+        <div class="menu-item-row">
+          <div>
+            <strong>${i.name}</strong>
+            <span style="color:var(--text-m);font-size:13px;margin-left:8px">${i.description||''}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="color:var(--primary);font-weight:600">${fmt.money(i.price)}</span>
+            <button class="btn btn-danger btn-sm" onclick="deleteMenuItem(${i.id})">🗑️</button>
+          </div>
+        </div>`).join('')
+    : '<div style="color:var(--text-m);font-size:14px">Chưa có món ăn nào</div>';
+}
+
+async function addMenuItem() {
+  const name  = document.getElementById('new-item-name').value.trim();
+  const price = parseFloat(document.getElementById('new-item-price').value);
+  const desc  = document.getElementById('new-item-desc').value.trim();
+  if (!name || !price) { toast('Nhập tên và giá món', 'error'); return; }
+  try {
+    await Api.post(`/api/restaurants/${editingId}/menu`, { name, price, description: desc });
+    const menu = await Api.getMenu(editingId);
+    renderMenuList(menu);
+    ['new-item-name','new-item-price','new-item-desc'].forEach(f => document.getElementById(f).value = '');
+    toast('Đã thêm món', 'success');
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+async function deleteMenuItem(itemId) {
+  if (!confirm('Xóa món này?')) return;
+  try {
+    await Api.delete(`/api/restaurants/menu/${itemId}`);
+    const menu = await Api.getMenu(editingId);
+    renderMenuList(menu);
+    toast('Đã xóa món', 'success');
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+async function saveRestaurant() {
+  const body = {
+    name:         document.getElementById('r-name').value.trim(),
+    description:  document.getElementById('r-desc').value.trim(),
+    address:      document.getElementById('r-addr').value.trim(),
+    phone:        document.getElementById('r-phone').value.trim(),
+    image_url:    document.getElementById('r-img').value.trim(),
+    cuisine_type: document.getElementById('r-cuisine').value,
+    delivery_fee: parseFloat(document.getElementById('r-delivery-fee').value) || 15000,
+  };
+  if (!body.name || !body.address) { toast('Tên và địa chỉ là bắt buộc', 'error'); return; }
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true; btn.textContent = 'Đang lưu...';
+  try {
+    if (editingId) await Api.put(`/api/restaurants/${editingId}`, body);
+    else await Api.post('/api/restaurants', body);
+    toast(editingId ? 'Đã cập nhật nhà hàng' : 'Đã thêm nhà hàng mới', 'success');
+    closeModal(); await loadRestaurants();
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Lưu'; }
+}
+
+async function toggleOpen(id, isOpen) {
+  try {
+    await Api.put(`/api/restaurants/${id}`, { is_open: isOpen ? 0 : 1 });
+    toast(`Đã ${isOpen ? 'đóng cửa' : 'mở cửa'} nhà hàng`, 'success');
+    loadRestaurants();
+  } catch(e) { toast('Lỗi: ' + e.message, 'error'); }
+}
+
+function closeModal() { document.getElementById('restaurant-modal').style.display = 'none'; editingId = null; }
+function logout() { Api.clearAuth(); window.location.href = '/index.html'; }
+
+loadRestaurants();
+</script>
+</body>
+</html>
