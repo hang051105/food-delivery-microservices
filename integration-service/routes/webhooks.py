@@ -160,3 +160,6 @@ async def test_payment_webhook(
     background_tasks.add_task(_post_payment_tasks, order_id, amount)
 
     return {"status": "ok", "message": f"Dev: ORDER{order_id} PAID ({amount:,}đ)"}
+@router.get("/test")
+async def test_webhook():
+    return {"webhook": "ok"}

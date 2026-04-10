@@ -205,8 +205,8 @@
 
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-secondary" style="flex:1" onclick="closePayment()">Để sau</button>
-      <button class="btn btn-primary" style="flex:1" onclick="checkPayment()" id="check-btn">
-        Đã chuyển khoản ✓
+      <button class="btn btn-primary" style="flex:1" id="check-btn" disabled>
+        Đang chờ hệ thống xác nhận
       </button>
     </div>
 
@@ -236,6 +236,8 @@ let menuItems = [];
 let cart = {};       // { item_id: { item, qty } }
 let currentOrder = null;
 let addrTimeout = null;
+let paymentWatchTimer = null;
+let paymentWatchOrderId = null;
 
 // ── Load restaurant + menu ────────────────────────────────────────────
 async function init() {
@@ -261,6 +263,9 @@ async function init() {
       if (payment.method === 'bank_transfer' && payment.status !== 'PAID') {
         toast('Tiếp tục thanh toán đơn hàng #' + order.id, 'info');
         showPaymentModal(order, payment);
+      } else if (payment.method === 'bank_transfer' && payment.status === 'PAID') {
+        window.location.href = `/customer/tracking.html?order_id=${order.id}`;
+        return;
       } else {
         toast('Đơn này không cần thanh toán lại.', 'info');
       }
@@ -291,12 +296,13 @@ function restaurantEmoji(name) {
 
 function fillRestaurantInfo(restaurant) {
   document.getElementById('r-name').textContent = restaurant.name;
-  window._restaurantDeliveryFee = restaurant.delivery_fee || 0;
+  window._restaurantDeliveryFee = Number(restaurant.delivery_fee || 0);
   document.getElementById('r-addr').textContent = '📍 ' + restaurant.address;
   document.getElementById('r-rating').innerHTML =
     `<span style="color:#f59e0b">⭐ ${restaurant.rating}</span>
      <span style="color:var(--text-m);font-size:13px;margin-left:8px">${restaurant.phone}</span>`;
   document.getElementById('r-emoji').textContent = restaurantEmoji(restaurant.name);
+  renderCart();
 }
 
 function getSelectedPaymentMethod() {
@@ -420,6 +426,14 @@ function changeQty(itemId, delta) {
   renderCart();
 }
 
+function getCartSummary() {
+  const items = Object.values(cart);
+  const subtotal = items.reduce((s, { item, qty }) => s + Number(item.price || 0) * qty, 0);
+  const deliveryFee = Number(window._restaurantDeliveryFee || 0);
+  const total = subtotal + deliveryFee;
+  return { subtotal, deliveryFee, total };
+}
+
 function renderCart() {
   const items = Object.values(cart);
   const cartEl = document.getElementById('cart-items');
@@ -427,22 +441,24 @@ function renderCart() {
 
   if (!items.length) {
     cartEl.innerHTML = '<div class="empty-cart">Chưa có món nào<br>Thêm từ thực đơn nhé!</div>';
+    document.getElementById('delivery-fee-display').textContent = '—';
     document.getElementById('cart-total').textContent = '0đ';
     btn.disabled = true;
     return;
   }
 
-  const subtotal     = items.reduce((s, { item, qty }) => s + item.price * qty, 0);
-  const deliveryFee  = window._restaurantDeliveryFee || 0;
-  const total        = subtotal + deliveryFee;
+  const { deliveryFee, total } = getCartSummary();
+
   cartEl.innerHTML = items.map(({ item, qty }) => `
     <div class="cart-item">
       <span>${item.name} × ${qty}</span>
       <span>${fmt.money(item.price * qty)}</span>
     </div>
   `).join('');
+
   const feeEl = document.getElementById('delivery-fee-display');
   if (feeEl) feeEl.textContent = deliveryFee > 0 ? fmt.money(deliveryFee) : 'Miễn phí';
+
   document.getElementById('cart-total').textContent = fmt.money(total);
   btn.disabled = false;
 }
@@ -485,31 +501,38 @@ async function placeOrder() {
   const recipientPhone = document.getElementById('recipient-phone').value.trim();
   const addr = document.getElementById('delivery-addr').value.trim();
   const note = document.getElementById('order-note').value.trim();
+
   if (!recipientName) { toast('Vui lòng nhập tên người nhận', 'error'); return; }
   if (!recipientPhone) { toast('Vui lòng nhập số điện thoại người nhận', 'error'); return; }
   if (!addr) { toast('Vui lòng nhập địa chỉ giao hàng', 'error'); return; }
   if (!Object.keys(cart).length) { toast('Giỏ hàng trống', 'error'); return; }
 
   const btn = document.getElementById('order-btn');
-  btn.disabled = true; btn.textContent = 'Đang đặt...';
+  btn.disabled = true;
+  btn.textContent = 'Đang đặt...';
 
   try {
     const items = Object.values(cart).map(({ item, qty }) => ({
       menu_item_id: item.id,
-      quantity:     qty,
-      name:         item.name,
-      price:        item.price,
+      quantity: qty,
+      name: item.name,
+      price: Number(item.price || 0),
     }));
 
     const paymentMethod = getSelectedPaymentMethod();
+    const { deliveryFee } = getCartSummary();
+
     const result = await Api.createOrder({
-      restaurant_id:    restaurantId,
+      restaurant_id: restaurantId,
       items,
-      recipient_name:   recipientName,
-      recipient_phone:  recipientPhone,
+      recipient_name: recipientName,
+      recipient_phone: recipientPhone,
       delivery_address: addr,
       note,
-      payment_method:   paymentMethod,
+      payment_method: paymentMethod,
+      delivery_fee: Number(deliveryFee || 0),
+      distance_km: null,
+      duration_minutes: null,
     });
 
     currentOrder = result.order;
@@ -524,11 +547,54 @@ async function placeOrder() {
     showPaymentModal(result.order, result.payment);
   } catch(e) {
     toast('Lỗi đặt hàng: ' + e.message, 'error');
-    btn.disabled = false; btn.textContent = 'Đặt hàng';
+    btn.disabled = false;
+    btn.textContent = 'Đặt hàng';
   }
 }
 
 // ── Payment Modal (SePay) ─────────────────────────────────────────────
+function stopPaymentWatcher() {
+  if (paymentWatchTimer) {
+    clearInterval(paymentWatchTimer);
+    paymentWatchTimer = null;
+  }
+  paymentWatchOrderId = null;
+}
+
+function startPaymentWatcher(orderId) {
+  stopPaymentWatcher();
+  paymentWatchOrderId = orderId;
+
+  const checkBtn = document.getElementById('check-btn');
+  if (checkBtn) {
+    checkBtn.disabled = true;
+    checkBtn.textContent = 'Đang chờ hệ thống xác nhận';
+  }
+
+  const poll = async (showPendingToast = false) => {
+    if (!paymentWatchOrderId) return;
+    try {
+      const payment = await Api.getPayment(orderId);
+      if (payment.status === 'PAID') {
+        stopPaymentWatcher();
+        toast('Thanh toán đã được xác nhận!', 'success');
+        setTimeout(() => {
+          window.location.href = `/customer/tracking.html?order_id=${orderId}`;
+        }, 600);
+        return;
+      }
+      if (showPendingToast) {
+        toast('Hệ thống chưa nhận được giao dịch. Vui lòng chờ vài giây...', 'info');
+      }
+    } catch(e) {
+      console.error('payment watcher error:', e);
+    }
+  };
+
+  poll(false);
+  paymentWatchTimer = setInterval(() => poll(false), 3000);
+}
+
 async function showPaymentModal(order, payment) {
   const modal = document.getElementById('payment-modal');
 
@@ -542,6 +608,7 @@ async function showPaymentModal(order, payment) {
         <div class="bank-row"><span class="label">Ghi chú</span><span class="value">Shipper sẽ thu tiền khi giao hàng.</span></div>
       </div>
     `;
+    stopPaymentWatcher();
     document.getElementById('check-btn').style.display = 'none';
     document.getElementById('dev-btn').style.display = 'none';
     return;
@@ -550,6 +617,7 @@ async function showPaymentModal(order, payment) {
   modal.style.display = 'flex';
   document.getElementById('check-btn').style.display = '';
   document.getElementById('dev-btn').style.display = '';
+  startPaymentWatcher(order.id);
 
   try {
     const bankInfo = await Api.getBankInfo(order.id);
@@ -597,30 +665,15 @@ async function showPaymentModal(order, payment) {
 }
 
 async function checkPayment() {
-  document.getElementById('check-btn').textContent = 'Đang kiểm tra...';
-  document.getElementById('check-btn').disabled = true;
-  try {
-    const payment = await Api.getPayment(currentOrder.id);
-    if (payment.status === 'PAID') {
-      toast('Thanh toán đã được xác nhận!', 'success');
-      setTimeout(() => {
-        window.location.href = `/customer/tracking.html?order_id=${currentOrder.id}`;
-      }, 1000);
-    } else {
-      toast('Chưa nhận được thanh toán. Vui lòng thử lại sau vài giây.', 'info');
-      document.getElementById('check-btn').textContent = 'Đã chuyển khoản ✓';
-      document.getElementById('check-btn').disabled = false;
-    }
-  } catch(e) {
-    toast('Lỗi kiểm tra: ' + e.message, 'error');
-    document.getElementById('check-btn').disabled = false;
-  }
+  if (!currentOrder?.id) return;
+  toast('Hệ thống đang kiểm tra thanh toán.', 'info');
+  startPaymentWatcher(currentOrder.id);
 }
 
 async function devSimulatePayment() {
   try {
     await Api.testPayment(currentOrder.id);
-    toast('✅ [DEV] Thanh toán giả lập thành công!', 'success');
+    toast(' [DEV] Thanh toán giả lập thành công!', 'success');
     setTimeout(() => {
       window.location.href = `/customer/tracking.html?order_id=${currentOrder.id}`;
     }, 1000);
@@ -630,6 +683,7 @@ async function devSimulatePayment() {
 }
 
 function closePayment() {
+  stopPaymentWatcher();
   document.getElementById('payment-modal').style.display = 'none';
   window.location.href = `/customer/orders.html`;
 }
@@ -637,6 +691,8 @@ function closePayment() {
 function copyText(text) {
   navigator.clipboard.writeText(text).then(() => toast('Đã sao chép!', 'success'));
 }
+
+window.addEventListener('beforeunload', stopPaymentWatcher);
 
 function logout() { Api.clearAuth(); window.location.href = '/index.html'; }
 

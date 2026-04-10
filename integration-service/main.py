@@ -178,3 +178,6 @@ async def redis_stats():
         "used_memory":  info.get("used_memory_human"),
         "peak_memory":  info.get("used_memory_peak_human"),
     }
+@app.get("/")
+async def root():
+    return {"service": "integration-service"}

@@ -5,7 +5,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional, Literal
 
-
 from middleware.auth import verify_token, require_role
 from middleware import service_client as svc
 from third_party import goong, firebase
@@ -28,6 +27,9 @@ class CreateOrderRequest(BaseModel):
     delivery_lat: Optional[float] = None
     delivery_lng: Optional[float] = None
     note: Optional[str] = ""
+    distance_km: Optional[float] = None
+    duration_minutes: Optional[float] = None
+    delivery_fee: Optional[float] = 0
     payment_method: Literal["bank_transfer", "cod"] = "bank_transfer"
 
 
@@ -35,7 +37,8 @@ async def _notify_admin_new_order(order: dict, payment_method: str):
     try:
         payment_text = "COD" if payment_method == "cod" else "đã thanh toán"
         await firebase.push_notification(
-            0, "NEW_ORDER",
+            0,
+            "NEW_ORDER",
             f"Đơn mới #{order['id']}",
             f"{order.get('total_amount', 0):,.0f}đ · {payment_text}",
         )
@@ -55,9 +58,28 @@ async def _save_notification(user_id: int, notif_type: str, title: str, body: st
         print(f"[WARN] notification: {e}")
 
 
+async def _get_unassigned_confirmed_orders() -> List[dict]:
+    try:
+        orders = await svc.get("order", "/orders", params={"status": "CONFIRMED"})
+    except Exception as e:
+        print(f"[WARN] fetch confirmed orders for fifo assign: {e}")
+        return []
+
+    waiting = [o for o in orders if not o.get("shipper_id")]
+    waiting.sort(key=lambda o: ((o.get("created_at") or ""), int(o.get("id") or 0)))
+    return waiting
+
+
 async def _auto_assign_nearest_shipper(order: dict, background_tasks: Optional[BackgroundTasks] = None):
     if not order or order.get("shipper_id") or order.get("status") in {"CANCELLED", "DELIVERED"}:
         return order
+
+    # FIFO: chỉ gán shipper cho đơn đang ở đầu hàng đợi CONFIRMED chưa có shipper
+    waiting_orders = await _get_unassigned_confirmed_orders()
+    if waiting_orders:
+        oldest_order = waiting_orders[0]
+        if int(oldest_order["id"]) != int(order["id"]):
+            return order
 
     auto_pick = await _pick_nearest_shipper(order)
     shipper_id = int(auto_pick["best"]["shipper"]["id"])
@@ -85,11 +107,33 @@ async def _try_auto_assign_nearest_shipper(order: dict, background_tasks: Option
         return order
 
 
+async def _assign_waiting_orders_fifo(background_tasks: Optional[BackgroundTasks] = None):
+    waiting_orders = await _get_unassigned_confirmed_orders()
+    updated = []
+
+    for waiting_order in waiting_orders:
+        try:
+            assigned = await _auto_assign_nearest_shipper(waiting_order, background_tasks)
+            updated.append(assigned)
+        except Exception as e:
+            print(f"[WARN] assign waiting order #{waiting_order.get('id')}: {e}")
+            updated.append(waiting_order)
+
+    return updated
+
+
 async def _ensure_visible_orders_assigned(orders: List[dict]):
-    updated_orders = []
+    # Ưu tiên gán toàn bộ backlog theo FIFO trước
+    await _assign_waiting_orders_fifo()
+
+    refreshed_orders = []
     for order in orders:
-        updated_orders.append(await _try_auto_assign_nearest_shipper(order))
-    return updated_orders
+        try:
+            refreshed = await svc.get("order", f"/orders/{order['id']}")
+            refreshed_orders.append(refreshed)
+        except Exception:
+            refreshed_orders.append(order)
+    return refreshed_orders
 
 
 def _sort_key_latest(order: dict):
@@ -116,6 +160,31 @@ async def _attach_payment_details_many(orders: List[dict]):
     for order in orders:
         enriched.append(await _attach_payment_details(order))
     return enriched
+
+
+async def _sync_delivery_status_from_order(order_id: int, new_status: str):
+    """Đồng bộ delivery.status theo order.status cho luồng shipper giao hàng."""
+    delivery = await svc.get("delivery", f"/deliveries/{order_id}/track")
+    current_delivery_status = (delivery.get("status") or "").upper()
+    new_status = (new_status or "").upper()
+
+    if new_status == "DELIVERING":
+        if current_delivery_status == "ASSIGNED":
+            await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "PICKING_UP"})
+            current_delivery_status = "PICKING_UP"
+        if current_delivery_status == "PICKING_UP":
+            await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERING"})
+        return
+
+    if new_status == "DELIVERED" and current_delivery_status != "DELIVERED":
+        if current_delivery_status == "ASSIGNED":
+            await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "PICKING_UP"})
+            current_delivery_status = "PICKING_UP"
+        if current_delivery_status == "PICKING_UP":
+            await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERING"})
+            current_delivery_status = "DELIVERING"
+        if current_delivery_status == "DELIVERING":
+            await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERED"})
 
 
 async def _merge_shipper_assigned_orders(shipper_id: int):
@@ -182,9 +251,18 @@ async def create_order(
             lat, lng = coords["lat"], coords["lng"]
 
     restaurant = await svc.get("restaurant", f"/restaurants/{body.restaurant_id}")
+
     distance_info = None
     if lat is not None and lng is not None and restaurant.get("lat") and restaurant.get("lng"):
         distance_info = await goong.calculate_distance(restaurant["lat"], restaurant["lng"], lat, lng)
+
+    final_distance_km = body.distance_km if body.distance_km is not None else (
+        distance_info["distance_km"] if distance_info else None
+    )
+    final_duration_minutes = body.duration_minutes if body.duration_minutes is not None else (
+        distance_info["duration_minutes"] if distance_info else None
+    )
+    final_delivery_fee = float(body.delivery_fee or restaurant.get("delivery_fee") or 0)
 
     menu_items = await svc.get("restaurant", f"/restaurants/{body.restaurant_id}/menu")
     menu_map = {item["id"]: item for item in menu_items}
@@ -212,8 +290,9 @@ async def create_order(
         "delivery_lat": lat,
         "delivery_lng": lng,
         "note": body.note,
-        "distance_km": distance_info["distance_km"] if distance_info else None,
-        "duration_minutes": distance_info["duration_minutes"] if distance_info else None,
+        "distance_km": final_distance_km,
+        "duration_minutes": final_duration_minutes,
+        "delivery_fee": final_delivery_fee,
     })
 
     payment_status = "UNPAID" if payment_method == "cod" else "PENDING"
@@ -226,8 +305,11 @@ async def create_order(
 
     if payment_method == "cod":
         order = await svc.put("order", f"/orders/{order['id']}/status", {"status": "CONFIRMED"})
-        if not order.get("shipper_id"):
-            order = await _try_auto_assign_nearest_shipper(order, background_tasks)
+        await _assign_waiting_orders_fifo(background_tasks)
+        try:
+            order = await svc.get("order", f"/orders/{order['id']}")
+        except Exception:
+            pass
 
     order["payment_method"] = payment.get("method")
     order["payment_status"] = payment.get("status")
@@ -268,9 +350,6 @@ async def _post_order_tasks(order: dict, customer_email: str, customer_name: str
         )
         return
 
-
-
-
     await _save_notification(
         order["customer_id"],
         "ORDER_CREATED",
@@ -285,9 +364,6 @@ async def list_orders(payload: dict = Depends(verify_token)):
     role = payload.get("role")
     if role == "admin":
         orders = await svc.get("order", "/orders")
-        # Admin chỉ nhận/nhìn thấy đơn khi đã sẵn sàng xử lý:
-        # - COD: create_order đã chuyển sang CONFIRMED ngay
-        # - Chuyển khoản: chỉ hiện sau khi webhook xác nhận và đổi sang CONFIRMED
         visible_orders = [o for o in orders if o.get("status") != "PENDING"]
         visible_orders = await _ensure_visible_orders_assigned(visible_orders)
         return await _attach_payment_details_many(visible_orders)
@@ -326,6 +402,10 @@ async def update_order_status(
         allowed = {"CONFIRMED", "PREPARING", "READY", "CANCELLED"}
         if new_status not in allowed:
             raise HTTPException(403, "Admin chỉ được cập nhật: CONFIRMED, PREPARING, READY, CANCELLED")
+
+        if new_status in {"PREPARING", "READY"} and not order.get("shipper_id"):
+            raise HTTPException(400, "Đơn chưa được gán shipper, không thể chuyển sang trạng thái này")
+
     elif role == "shipper":
         if order.get("shipper_id") != user_id:
             raise HTTPException(403, "Đơn này chưa được gán cho shipper hiện tại")
@@ -337,71 +417,33 @@ async def update_order_status(
 
     result = await svc.put("order", f"/orders/{order_id}/status", {"status": new_status})
 
-    if role == "admin" and new_status == "CONFIRMED" and not result.get("shipper_id"):
-        result = await _try_auto_assign_nearest_shipper(result, background_tasks)
+    if role == "admin" and new_status == "CONFIRMED":
+        await _assign_waiting_orders_fifo(background_tasks)
+        try:
+            result = await svc.get("order", f"/orders/{order_id}")
+        except Exception:
+            pass
 
     shipper_id = user_id if role == "shipper" else result.get("shipper_id") or order.get("shipper_id")
 
     if shipper_id:
         try:
-            delivery = await svc.get("delivery", f"/deliveries/{order_id}/track")
-            current_delivery_status = delivery.get("status")
-            if new_status == "DELIVERING":
-                if current_delivery_status == "ASSIGNED":
-                    await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "PICKING_UP"})
-                    current_delivery_status = "PICKING_UP"
-                if current_delivery_status == "PICKING_UP":
-                    await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERING"})
-            elif new_status == "DELIVERED" and current_delivery_status != "DELIVERED":
-                if current_delivery_status == "ASSIGNED":
-                    await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "PICKING_UP"})
-                    current_delivery_status = "PICKING_UP"
-                if current_delivery_status == "PICKING_UP":
-                    await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERING"})
-                    current_delivery_status = "DELIVERING"
-                if current_delivery_status == "DELIVERING":
-                    await svc.put("delivery", f"/deliveries/{order_id}/status", {"status": "DELIVERED"})
+            await _sync_delivery_status_from_order(order_id, new_status)
         except Exception as e:
             print(f"[WARN] sync delivery status for order #{order_id}: {e}")
 
-    background_tasks.add_task(_post_status_tasks, order_id, new_status, shipper_id)
-    return result
-
-
-async def _post_status_tasks(order_id: int, new_status: str, shipper_id: Optional[int]):
     try:
-        await firebase.update_order_status(order_id, new_status, shipper_id)
+        title = f"Đơn #{order_id} cập nhật trạng thái"
+        body_msg = f"Trạng thái mới: {new_status}"
+        await _save_notification(order["customer_id"], "ORDER_STATUS_UPDATED", title, body_msg)
+        if order.get("shipper_id"):
+            await _save_notification(order["shipper_id"], "ORDER_STATUS_UPDATED", title, body_msg)
     except Exception as e:
-        print(f"[WARN] firebase status update: {e}")
+        print(f"[WARN] order status notifications: {e}")
 
-    if new_status == "DELIVERED":
-        try:
-            order = await svc.get("order", f"/orders/{order_id}")
-            customer = await svc.get("user", f"/users/{order['customer_id']}")
-            payment = await svc.get("payment", f"/payments/{order_id}")
+    try:
+        await firebase.update_order_status(order_id, new_status)
+    except Exception as e:
+        print(f"[WARN] firebase update order status: {e}")
 
-            if payment.get("method") == "cod" and payment.get("status") != "PAID":
-                await svc.put("payment", f"/payments/by-order/{order_id}", {
-                    "status": "PAID",
-                    "paid_amount": order.get("total_amount", 0),
-                    "gateway": "COD",
-                    "transaction_id": f"COD_{order_id}",
-                })
-
-            await firebase.push_notification(
-                order["customer_id"], "ORDER_DELIVERED",
-                f"Đơn #{order_id} đã giao thành công!",
-                "Hãy để lại đánh giá nhé!",
-            )
-            await _save_notification(
-                order["customer_id"],
-                "ORDER_DELIVERED",
-                f"Đơn #{order_id} đã giao thành công!",
-                "Hãy để lại đánh giá nhé!",
-            )
-
-
-            if order.get("shipper_id"):
-                await firebase.clear_shipper_location(order["shipper_id"])
-        except Exception as e:
-            print(f"[WARN] delivered tasks: {e}")
+    return await _attach_payment_details(result)

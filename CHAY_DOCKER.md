@@ -18,7 +18,7 @@ cp .env.example .env
 
 ```bash
 # Build và chạy tất cả (lần đầu mất 3-5 phút tải image)
-docker compose up -d --build
+
 
 # Xem tiến trình khởi động
 docker compose logs -f

@@ -61,6 +61,10 @@ async def list_restaurants(q: str = None, cuisine: str = None,
                     r["distance_km"] = dist["distance_km"]
                     r["duration_minutes"] = dist["duration_minutes"]
 
+        restaurants.sort(key=lambda r: (r.get("distance_km") is None, r.get("distance_km") or 0))
+
+    return restaurants
+
 
 @router.post("/")
 async def create_restaurant(body: dict, payload: dict = Depends(require_admin)):
