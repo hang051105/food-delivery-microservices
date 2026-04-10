@@ -1,78 +1,44 @@
-# =========================
-# PYTHON
-# =========================
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual environment
+# Virtual env
 venv/
 .venv/
 env/
 
-# =========================
-# DATABASE (SQLite)
-# =========================
+# SQLite / data
 *.db
 *.sqlite3
+*/data/
 
-# =========================
-# ENVIRONMENT VARIABLES
-# =========================
+# Env
 .env
 .env.*
 !.env.example
 
-# =========================
-# LOG FILES
-# =========================
+# Logs
 *.log
 logs/
 
-# =========================
-# FASTAPI / UVICORN
-# =========================
-*.pid
+# IDE
+.idea/
+.vscode/
 
-# =========================
-# NODE / FRONTEND
-# =========================
+# Frontend
 node_modules/
 dist/
 build/
 
-# =========================
-# DOCKER
-# =========================
-docker-compose.override.yml
-
-# =========================
-# OS FILES
-# =========================
+# OS
 .DS_Store
 Thumbs.db
 
-# =========================
-# IDE / EDITOR
-# =========================
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# =========================
-# TEST / CACHE
-# =========================
+# Test/cache
 .pytest_cache/
 .cache/
 
-# =========================
-# NGROK
-# =========================
-.ngrok2/
-
-# =========================
-# TEMP FILES
-# =========================
+# Temp
 *.tmp
 *.bak
